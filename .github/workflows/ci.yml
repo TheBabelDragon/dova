@@ -12,9 +12,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - name: Install test dependencies
+        run: npm install
       - name: Validate fragments
         run: node tests/validate.mjs
       - name: Phase 1 combat core
         run: node tests/combat_core.test.mjs
       - name: Phase 2 fire / flight / destruction
         run: node tests/phase2_fire_flight.test.mjs
+      - name: Install Chrome
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq google-chrome-stable || sudo apt-get install -y -qq chromium-browser || true
+          which google-chrome || which chromium || which chromium-browser || true
+      - name: Browser acceptance (Chrome CDP)
+        run: node tests/browser-acceptance.mjs
