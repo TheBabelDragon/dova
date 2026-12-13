@@ -99,10 +99,10 @@ function cycleAff(dir){
 function ensureProgUI(){
   if($('prog'))return;
   const d=document.createElement('div');d.id='prog';d.className='hide';
-  d.style.cssText='display:none;position:fixed;inset:8% 6%;background:rgba(8,12,20,.94);border:1px solid #5ff3e0;border-radius:10px;padding:14px;overflow:auto;z-index:30;color:#dff;font:13px Cinzel,serif;text-align:left';
+  d.style.cssText='display:none;position:fixed;inset:8% 6%;background:rgba(8,12,20,.94);border:1px solid #5ff3e0;border-radius:10px;padding:14px;overflow:auto;z-index:30;color:#dff;font:13px Cinzel,serif;text-align:left;touch-action:pan-y;-webkit-overflow-scrolling:touch;';
   d.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><strong style="color:#ffc857;letter-spacing:.12em">PROGRESSION</strong><button type="button" id="progClose">CLOSE</button></div><div id="progBody" style="margin-top:10px"></div>';
   document.body.appendChild(d);
-  $('progClose').onclick=()=>closeProg();
+  $('progClose').onclick=()=>closeProg();$('progClose').ontouchend=e=>{e.preventDefault();closeProg()};
 }
 function renderProgUI(){
   ensureProgUI();tryUnlocks();applySkin();
@@ -140,5 +140,5 @@ function openProg(){ensureProgUI();renderProgUI();const p=$('prog');if(p){p.clas
 function closeProg(){const p=$('prog');if(p){p.classList.add('hide');p.style.display='none'}if(st==='title'||st==='pause'){if($('ui'))$('ui').classList.remove('hide')}}
 /* boot skin + starter unlocks */
 tryUnlocks();applySkin();
-if(typeof $==='function'&&$('progBtn'))$('progBtn').onclick=()=>openProg();
+if(typeof $==='function'&&$('progBtn')){$('progBtn').onclick=()=>openProg();$('progBtn').ontouchend=e=>{e.preventDefault();openProg()}}
 </script></body></html>
