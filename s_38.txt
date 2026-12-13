@@ -92,5 +92,5 @@ dragon=function(M){
       if(i<3){const pj=i===0?p1:i===1?p2:p3,Lm=(WING_LENS[i]+WING_LENS[i+1])/2;
         const Mm=xf(Fo,s*3.6,0,0,0,s*(pi+pj)/2,s*-.07*i);bx(Mm,s*Lm*.45,0,0,Lm*.88,.05,Lm*.36,MB,.3*c+.1)}}}
 };
-console.log('DOVA combat core v0.4.3-combat');
+console.log('DOVA combat core v0.4.4-phase2');
 </script></body></html>
