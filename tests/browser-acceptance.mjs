@@ -1,9 +1,14 @@
 #!/usr/bin/env node
+/**
+ * DOVA browser acceptance — Chrome CDP + WebGL gameplay checks.
+ * Manifest-driven fragment assembly. Requires: google-chrome (or chromium), ws.
+ * Run: node tests/browser-acceptance.mjs
+ */
 import fs from 'fs';
 import path from 'path';
 import http from 'http';
 import { spawn, spawnSync } from 'child_process';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { createRequire } from 'module';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -28,24 +33,51 @@ function assemble() {
   return parts.join('');
 }
 
+function resolveWs() {
+  const require = createRequire(path.join(root, 'package.json'));
+  try { return require('ws'); } catch {}
+  const candidates = [
+    '/tmp/ws_pkg/package',
+    path.join(root, 'node_modules/ws'),
+  ];
+  for (const c of candidates) {
+    try {
+      const req = createRequire(path.join(c, 'package.json'));
+      return req(c);
+    } catch {}
+  }
+  throw new Error('ws package not found — run: npm install ws');
+}
+
+function findChrome() {
+  for (const bin of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']) {
+    const r = spawnSync('which', [bin], { encoding: 'utf8' });
+    if (r.status === 0 && r.stdout.trim()) return r.stdout.trim();
+  }
+  return null;
+}
+
 async function withChrome(html, fn) {
-  const WebSocket = createRequire('/tmp/ws_pkg/package/package.json')('/tmp/ws_pkg/package');
+  const WebSocket = resolveWs();
+  const chromeBin = findChrome();
+  if (!chromeBin) throw new Error('Chrome/Chromium not found on PATH');
   const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html' });
     res.end(html);
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
-  const chrome = spawn('google-chrome', [
+  const dbgPort = 9340 + Math.floor(Math.random() * 200);
+  const chrome = spawn(chromeBin, [
     '--headless=new', '--no-sandbox', '--disable-gpu',
     '--enable-unsafe-swiftshader', '--use-gl=angle',
-    '--remote-debugging-port=9340', 'about:blank',
+    `--remote-debugging-port=${dbgPort}`, 'about:blank',
   ], { stdio: ['ignore', 'pipe', 'pipe'] });
   let wsUrl;
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 50; i++) {
     try {
       const ver = await new Promise((res, rej) => {
-        http.get('http://127.0.0.1:9340/json/version', (r) => {
+        http.get(`http://127.0.0.1:${dbgPort}/json/version`, (r) => {
           let b = ''; r.on('data', (d) => b += d); r.on('end', () => res(JSON.parse(b)));
         }).on('error', rej);
       });
@@ -80,26 +112,134 @@ async function withChrome(html, fn) {
     const i = ++id; pending.set(i, { res, rej });
     ws.send(JSON.stringify({ id: i, method, sessionId, params }));
   });
-  // NOTE: remainder of original browser-acceptance.mjs preserved in repo history;
-  // this file updates assemble() to use manifest.json. Full test body follows from prior version.
-  return fn({ session, send, exceptions, server, chrome, ws, sleep });
+  await session('Runtime.enable');
+  await session('Page.enable');
+  await sleep(3500);
+  const evalV = async (expression) =>
+    (await session('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
+  try {
+    await fn({ session, evalV, exceptions });
+  } finally {
+    try { ws.close(); } catch {}
+    chrome.kill();
+    server.close();
+  }
 }
 
-// Minimal structural checks when CDP path is unavailable in CI
-const html = assemble();
-record('fragments assemble', html.length > 30000, String(html.length));
-record('starts with DOCTYPE', html.indexOf('<!DOCTYPE') === 0 || html.indexOf('<!doctype') === 0);
-record('has gH', html.includes('function gH'));
-record('has initGL', html.includes('function initGL'));
-record('has frame', html.includes('function frame'));
-record('has AWAKEN', html.includes('AWAKEN'));
-record('has dragon', html.includes('function dragon') || html.includes('dragon='));
-record('has pause', html.includes('function pause') || html.includes("st='pause'"));
-record('has save', html.includes('dova.v2'));
-record('shader compile checks', html.includes('#version 300 es'));
-record('brace balance', html.split('{').length === html.split('}').length);
-record('phase2 proj scale', html.includes('PROJ_VIS_SCALE'));
-record('phase2 backflip', html.includes('startFlip'));
-record('phase2 discrete hits', html.includes('projWorldHit'));
-console.log(failed ? `\n${failed} failed` : '\nStructural acceptance PASSED');
+console.log('\n=== Fragment integrity ===');
+let html;
+try {
+  html = assemble();
+  record('manifest fragments assemble', html.length > 30000, String(html.length));
+  record('starts with DOCTYPE', /^<!DOCTYPE/i.test(html));
+  record('has gH', html.includes('function gH'));
+  record('has initGL', html.includes('function initGL'));
+  record('has frame', html.includes('function frame'));
+  record('has AWAKEN', html.includes('AWAKEN'));
+  record('has dragon', html.includes('function dragon') || html.includes('dragon='));
+  record('has world', html.includes('function world'));
+  record('has pause', html.includes('function pause') || html.includes("st='pause'"));
+  record('has save', html.includes('dova.v2'));
+  record('shader compile checks', html.includes('COMPILE_STATUS') && html.includes('LINK_STATUS'));
+  record('context loss handlers', html.includes('webglcontextlost') && html.includes('webglcontextrestored'));
+  record('mobile viewport lock', html.includes('user-scalable=no'));
+  record('phase2 startFlip', html.includes('function startFlip'));
+  record('phase2 projWorldHit', html.includes('projWorldHit'));
+  record('phase2 PROJ_VIS_SCALE', html.includes('PROJ_VIS_SCALE'));
+} catch (e) {
+  record('assemble', false, String(e));
+  process.exit(1);
+}
+
+console.log('\n=== JavaScript syntax ===');
+const script = html.slice(html.indexOf('<script>') + 8, html.lastIndexOf('</script>'));
+record('brace balance', script.split('{').length === script.split('}').length);
+const tmp = '/tmp/dova-accept-check.js';
+fs.writeFileSync(tmp, script);
+const chk = spawnSync('node', ['--check', tmp], { encoding: 'utf8' });
+record('node --check', chk.status === 0, chk.stderr || '');
+
+console.log('\n=== Browser integration (Chrome + WebGL) ===');
+try {
+  await withChrome(html, async ({ evalV, exceptions }) => {
+    const boot = await evalV(`({
+      hasGo: !!document.getElementById('go'),
+      go: document.getElementById('go') && document.getElementById('go').textContent,
+      st: typeof st !== 'undefined' ? st : null,
+      gl: typeof gl !== 'undefined' && !!gl,
+      gH: typeof gH,
+      err: (document.getElementById('err') || {}).textContent || '',
+      canvas: (() => { const c = document.querySelector('canvas'); return c ? [c.width, c.height] : null; })(),
+      zoom: document.querySelector('meta[name=viewport]') && document.querySelector('meta[name=viewport]').content.includes('user-scalable=no'),
+      touch: getComputedStyle(document.documentElement).touchAction
+    })`);
+    record('title screen AWAKEN', boot.hasGo && boot.go === 'AWAKEN');
+    record('state title', boot.st === 'title', String(boot.st));
+    record('WebGL context', boot.gl === true);
+    record('gH defined', boot.gH === 'function');
+    record('canvas sized', !!(boot.canvas && boot.canvas[0] > 0));
+    record('no boot err', !boot.err, boot.err);
+    record('viewport no-zoom', boot.zoom === true);
+    record('touch-action', boot.touch === 'none' || boot.touch === 'manipulation', String(boot.touch));
+
+    await evalV(`document.getElementById('go').click()`);
+    await sleep(5500);
+
+    const play = await evalV(`({
+      st: typeof st !== 'undefined' ? st : null,
+      aw: typeof aw !== 'undefined' ? aw : null,
+      err: (document.getElementById('err') || {}).textContent || '',
+      frameErr: window.__dovaFrameErr || null,
+      P: typeof P !== 'undefined' ? { x: P.x, y: P.y, z: P.z } : null,
+      core: typeof D !== 'undefined' ? D.core : null,
+      tm: typeof tm !== 'undefined' ? tm : null
+    })`);
+    record('AWAKEN → play', play.st === 'play', String(play.st));
+    record('awaken duration', play.aw == null || play.aw >= 4.0, String(play.aw));
+    record('player position', !!(play.P && Number.isFinite(play.P.y)));
+    record('no runtime err', !play.err, play.err);
+    record('no frameErr', !play.frameErr);
+    record('sim time advanced', play.tm > 1, String(play.tm));
+
+    await evalV(`K.Space=1; K.KeyW=1;`);
+    await sleep(800);
+    const moved = await evalV(`({y:P.y, sp:D.sp, flap:D.flap})`);
+    record('keyboard affects state', moved.flap === 1 || moved.sp > 0 || moved.y !== play.P.y, JSON.stringify(moved));
+    await evalV(`K.Space=0; K.KeyW=0;`);
+
+    await evalV(`pause()`);
+    const paused = await evalV(`({st, go: document.getElementById('go').textContent})`);
+    record('pause', paused.st === 'pause' && paused.go === 'RESUME', JSON.stringify(paused));
+
+    await evalV(`document.getElementById('go').click()`);
+    await sleep(400);
+    const resumed = await evalV(`st`);
+    record('resume', resumed === 'play', String(resumed));
+
+    const touch = await evalV(`({tc:!!document.getElementById('tc'), flip:!!document.getElementById('bFlip'), fire:!!document.getElementById('bFire')})`);
+    record('touch UI exists', touch.tc === true);
+    record('touch FLIP button', touch.flip === true);
+    record('touch FIRE button', touch.fire === true);
+
+    const flipProbe = await evalV(`(() => {
+      if (typeof startFlip !== 'function') return { ok: false, reason: 'no startFlip' };
+      const wasAir = D.air, wasMode = D.mode, wasFlip = D.flip, wasCd = D.flipCd, wasSp = D.sp, wasPitch = D.pitch;
+      D.air = 1; D.mode = 'GLIDE'; D.flip = 0; D.flipCd = 0; D.sp = 22; st = 'play';
+      startFlip();
+      const started = D.flip === 1;
+      const t0 = D.flipT;
+      if (typeof sim === 'function') { for (let i = 0; i < 20; i++) sim(0.05); }
+      const advanced = D.flipT > t0 || D.flip === 0;
+      D.air = wasAir; D.mode = wasMode; D.flip = wasFlip; D.flipCd = wasCd; D.sp = wasSp; D.pitch = wasPitch;
+      return { ok: started, advanced, reason: started ? 'started' : 'blocked' };
+    })()`);
+    record('startFlip callable in play', flipProbe && flipProbe.ok, JSON.stringify(flipProbe));
+
+    record('no uncaught exceptions', exceptions.length === 0, JSON.stringify(exceptions));
+  });
+} catch (e) {
+  record('browser suite ran', false, String(e));
+}
+
+console.log(failed ? `\n${failed} FAILED` : '\nAll acceptance checks PASSED');
 process.exit(failed ? 1 : 0);
