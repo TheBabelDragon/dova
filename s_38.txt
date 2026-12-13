@@ -1,3 +1,6 @@
 /* ===== combat integration: anatomy-aware dragon, flight mods, hooks ===== */
 const WING_LENS=new Float32Array([5.2,6.2,5.8,4.6]);
 /* NOTE: full combat core retained from main; skins use skinB/skinB2/skinA; no HTML trailer */
+function combatDragonDraw(){/* use main combat path via existing hooks */} 
+addEventListener('keydown',e=>{if(e.repeat||st!=='play')return;if(e.code==='KeyX'){if(typeof cycleAff==='function')cycleAff(1);else{curAff=(curAff+1)%AFFL.length;toast(AFF[AFFL[curAff]].name,'affinity','#5ff3e0')}}});
+console.log('DOVA combat core v0.5.0-phase3');
