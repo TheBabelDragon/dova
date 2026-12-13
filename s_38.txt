@@ -1,5 +1,13 @@
 /* ===== combat integration: anatomy-aware dragon, flight mods, hooks ===== */
 const WING_LENS=new Float32Array([5.2,6.2,5.8,4.6]);
+/* combat dragon matrix scratch — distinct slots, no alias with inputs */
+const _cA=I(),_cB=I(),_cC=I(),_cD=I(),_cE=I();
+function _cSetI(m){m[0]=1;m[1]=0;m[2]=0;m[3]=0;m[4]=0;m[5]=1;m[6]=0;m[7]=0;m[8]=0;m[9]=0;m[10]=1;m[11]=0;m[12]=0;m[13]=0;m[14]=0;m[15]=1;return m}
+function _cSetT(m,x,y,z){_cSetI(m);m[12]=x;m[13]=y;m[14]=z;return m}
+function _cSetRY(m,a){_cSetI(m);const c=Math.cos(a),s=Math.sin(a);m[0]=c;m[2]=-s;m[8]=s;m[10]=c;return m}
+function _cSetRX(m,a){_cSetI(m);const c=Math.cos(a),s=Math.sin(a);m[5]=c;m[6]=s;m[9]=-s;m[10]=c;return m}
+function _cSetSc(m,x,y,z){_cSetI(m);m[0]=x;m[5]=y;m[10]=z;return m}
+function _cMul(o,a,b){for(let i=0;i<4;i++)for(let j=0;j<4;j++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+j]*b[i*4+k];o[i*4+j]=s}return o}
 const _sim=sim;
 sim=function(dt){
   _sim(dt);
@@ -49,7 +57,10 @@ dragon=function(M){
   bx(M,0,0,0,2.2,1.9,5.2,DK);bx(M,0,1,.2,1.7,.5,3.6,DK2);bx(M,0,-.95,.3,1.6,.3,3.4,DK2);
   if(mask&16){bx(M,0,1.2,-1.4,.5,.3,3,GD,.5*c);for(let i=0;i<5;i++)bx(M,0,1.4,-.5-i*.75,.45,.9-.1*i,.7,GD,.4*c,0,pyrM)}
   else bx(M,0,1.15,-.8,.35,.2,1.2,ST,0);
-  if(mask&256){dr(cubeM,mul(M,mul(T(0,1.1,1),mul(RY(tm*1.2),Sc(.9,.9,.9)))),TQ,c);dr(cubeM,mul(M,mul(T(0,1.1,1),mul(RX(tm*1.2),Sc(1.5,.15,1.5)))),GD,c*.8);bx(M,0,-.2,2.55,.9,.9,.5,TQ,c)}
+  if(mask&256){
+    _cSetT(_cA,0,1.1,1);_cSetRY(_cB,tm*1.2);_cSetSc(_cC,.9,.9,.9);_cMul(_cD,_cB,_cC);_cMul(_cE,_cA,_cD);_cMul(_cB,M,_cE);dr(cubeM,_cB,TQ,c);
+    _cSetT(_cA,0,1.1,1);_cSetRX(_cB,tm*1.2);_cSetSc(_cC,1.5,.15,1.5);_cMul(_cD,_cB,_cC);_cMul(_cE,_cA,_cD);_cMul(_cB,M,_cE);dr(cubeM,_cB,GD,c*.8);
+    bx(M,0,-.2,2.55,.9,.9,.5,TQ,c)}
   else bx(M,0,1.1,1,1.1,1.1,1.1,OR,.35+.2*Math.sin(tm*8));
   if(mask&64){bx(M,-1.12,.2,-.5,.12,.2,2.2,TQ,c);bx(M,-1.12,-.3,.7,.12,.7,.12,TQ,c);bx(M,-1.12,.5,1.4,.12,.12,1,GD,c)}
   else bx(M,-1.05,.2,0,.35,.35,.8,ST,0);
@@ -81,5 +92,5 @@ dragon=function(M){
       if(i<3){const pj=i===0?p1:i===1?p2:p3,Lm=(WING_LENS[i]+WING_LENS[i+1])/2;
         const Mm=xf(Fo,s*3.6,0,0,0,s*(pi+pj)/2,s*-.07*i);bx(Mm,s*Lm*.45,0,0,Lm*.88,.05,Lm*.36,MB,.3*c+.1)}}}
 };
-console.log('DOVA combat core v0.4.2 — final physics/alloc/hit fixes');
+console.log('DOVA combat core v0.4.3-combat');
 </script></body></html>
