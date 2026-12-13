@@ -11,5 +11,3 @@ function dragon(M){const f=D.fold,a=D.amp*(1-f*.8),c=cl(D.core*(.85+.15*Math.sin
  if(D.skinPat==='stripe'){for(let si=0;si<4;si++)bx(M,0,.9-si*.35,.2-si*.2,1.9,.12,1.1,skinA,.55*c)}
  if(D.skinPat==='banded'){for(let bi=0;bi<3;bi++)bx(M,0,0,-1.2+bi*1.3,2.35,2.05,.35,skinA,.35*c)}
 bx(M,0,1,.2,1.7,.5,3.6,skinB2);bx(M,0,-.95,.3,1.6,.3,3.4,skinB2);bx(M,0,1.2,-1.4,.5,.3,3,skinA,.5*c);
- for(let i=0;i<5;i++)bx(M,0,1.4,-.5-i*.75,.45,.9-.1*i,.7,skinA,.4*c,0,pyrM);
- dr(cubeM,mul(M,mul(T(0,1.1,1),mul(RY(tm*1.5),Sc(.9,.9,.9)))),TQ,c);dr(cubeM,mul(M,mul(T(0,1.1,1),mul(RX(tm*1.2),Sc(1.5,.15,1.5)))),skinA,c*.8);bx(M,0,-.2,2.55,.9,.9,.5,TQ,c);
