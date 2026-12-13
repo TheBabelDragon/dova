@@ -1,6 +1,6 @@
 esonance gathered',`rgb(${GN[i][2].map(v=>v*255|0)})`);
-  if(allG()){setTimeout(()=>{toast('AERIS SURGE UNLOCKED','press F — the rings of the Trial awaken','#ffc857');chime()},1600)}save()}
- if(allG()&&G.r<6){const r=RG[G.r];if(Math.hypot(P.x-r.p[0],P.y-r.p[1],P.z-r.p[2])<14){G.r++;chime();toast(G.r<6?`Ring ${G.r}/6`:'TRIAL COMPLETE',G.r<6?'':'the Shattered Reach is yours','#ffc857');save()}}
+  if(typeof grantXPOnce==='function')grantXPOnce('glyph_'+i,50,'glyph');if(allG()){setTimeout(()=>{toast('AERIS SURGE UNLOCKED','press F — the rings of the Trial awaken','#ffc857');chime()},1600)}save()}
+ if(allG()&&G.r<6){const r=RG[G.r];if(Math.hypot(P.x-r.p[0],P.y-r.p[1],P.z-r.p[2])<14){G.r++;chime();toast(G.r<6?`Ring ${G.r}/6`:'TRIAL COMPLETE',G.r<6?'':'the Shattered Reach is yours','#ffc857');if(typeof grantXPOnce==='function')grantXPOnce('ring_'+G.r,45,'ring');if(G.r>=6&&typeof grantXPOnce==='function')grantXPOnce('trial_complete',120,'trial');save()}}
  const t=tgt();tgtD=t?Math.hypot(P.x-t[0],P.y-t[1],P.z-t[2]):0;
  fireUpdate(dt);anim(dt)}
 function anim(dt){const fl=D.flap,bo=D.boost,air=D.air;const rate=fl?7.5:bo?8.5:air?(D.sp<13.5?5:1.7):.9,pr=Math.sin(D.ph);D.ph+=rate*dt;
