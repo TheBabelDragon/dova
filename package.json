@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "test": "node tests/validate.mjs && node tests/combat_core.test.mjs && node tests/phase2_fire_flight.test.mjs && node tests/phase3_progression.test.mjs",
-    "test:browser": "node tests/browser-acceptance.mjs"
+    "test:browser": "node tests/browser-acceptance.mjs",
+    "test:all": "npm test && npm run test:browser"
   },
   "devDependencies": {
     "ws": "^8.18.0"
