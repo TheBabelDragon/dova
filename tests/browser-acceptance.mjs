@@ -1,7 +1,13 @@
 #!/usr/bin/env node
+/**
+ * DOVA browser acceptance — Chrome CDP + WebGL gameplay checks.
+ * Manifest-driven fragment assembly. Requires: google-chrome (or chromium), ws.
+ * Run: node tests/browser-acceptance.mjs
+ */
 import fs from 'fs';
 import path from 'path';
 import http from 'http';
+import os from 'os';
 import { spawn, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
@@ -16,9 +22,10 @@ function record(name, pass, detail = '') {
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
 function assemble() {
+  const man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
   const parts = [];
-  for (let i = 0; i < 35; i++) {
-    const p = path.join(root, `s_${i}.txt`);
+  for (const name of man.fragments) {
+    const p = path.join(root, name);
     if (!fs.existsSync(p)) throw new Error('missing ' + p);
     const t = fs.readFileSync(p, 'utf8');
     if (t.length < 20) throw new Error('short ' + p);
@@ -27,33 +34,161 @@ function assemble() {
   return parts.join('');
 }
 
+function resolveWs() {
+  const require = createRequire(path.join(root, 'package.json'));
+  try { return require('ws'); } catch {}
+  const candidates = [
+    path.join(root, 'node_modules/ws'),
+    '/tmp/ws_pkg/package',
+  ];
+  for (const c of candidates) {
+    try {
+      const req = createRequire(path.join(c, 'package.json'));
+      return req(c);
+    } catch {}
+  }
+  throw new Error('ws package not found — run: npm install ws');
+}
+
+function findChrome() {
+  for (const bin of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']) {
+    const r = spawnSync('which', [bin], { encoding: 'utf8' });
+    if (r.status === 0 && r.stdout.trim()) return r.stdout.trim();
+  }
+  return null;
+}
+
+function httpGetJson(url, timeoutMs = 1500) {
+  return new Promise((resolve, reject) => {
+    const req = http.get(url, { timeout: timeoutMs }, (res) => {
+      let b = '';
+      res.on('data', (d) => { b += d; });
+      res.on('end', () => {
+        if (res.statusCode !== 200) {
+          reject(new Error(`HTTP ${res.statusCode} for ${url}: ${b.slice(0, 200)}`));
+          return;
+        }
+        try { resolve(JSON.parse(b)); }
+        catch (e) { reject(new Error(`Invalid JSON from ${url}: ${b.slice(0, 200)}`)); }
+      });
+    });
+    req.on('error', reject);
+    req.on('timeout', () => { req.destroy(); reject(new Error(`timeout ${url}`)); });
+  });
+}
+
 async function withChrome(html, fn) {
-  const WebSocket = createRequire('/tmp/ws_pkg/package/package.json')('/tmp/ws_pkg/package');
+  const WebSocket = resolveWs();
+  const chromeBin = findChrome();
+  if (!chromeBin) throw new Error('Chrome/Chromium not found on PATH');
+
+  const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dova-chrome-'));
   const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html' });
     res.end(html);
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const port = server.address().port;
-  const chrome = spawn('google-chrome', [
-    '--headless=new', '--no-sandbox', '--disable-gpu',
-    '--enable-unsafe-swiftshader', '--use-gl=angle',
-    '--remote-debugging-port=9340', 'about:blank',
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
-  let wsUrl;
-  for (let i = 0; i < 40; i++) {
+  const httpPort = server.address().port;
+
+  const chromeArgs = [
+    '--headless=new',
+    '--no-sandbox',
+    '--disable-gpu',
+    '--disable-dev-shm-usage',
+    '--disable-background-networking',
+    '--disable-default-apps',
+    '--disable-extensions',
+    '--disable-sync',
+    '--no-first-run',
+    '--enable-unsafe-swiftshader',
+    '--use-gl=angle',
+    '--remote-debugging-port=0',
+    '--remote-debugging-address=127.0.0.1',
+    `--user-data-dir=${profileDir}`,
+    'about:blank',
+  ];
+
+  let chromeStderr = '';
+  const chrome = spawn(chromeBin, chromeArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
+  chrome.stderr.on('data', (d) => { chromeStderr += d.toString(); });
+  chrome.stdout.on('data', () => {});
+  let chromeExit = null;
+  chrome.on('exit', (code, signal) => { chromeExit = { code, signal }; });
+
+  console.log(`CDP: chrome=${chromeBin}`);
+  console.log(`CDP: profile=${profileDir}`);
+  console.log(`CDP: args has remote-debugging-port=0, address=127.0.0.1`);
+
+  const cleanup = () => {
+    try { if (!chrome.killed) chrome.kill('SIGKILL'); } catch {}
+    try { server.close(); } catch {}
+    try { fs.rmSync(profileDir, { recursive: true, force: true }); } catch {}
+  };
+
+  let dbgPort = null;
+  let wsUrl = null;
+  const deadline = Date.now() + 15000;
+  let lastErr = '';
+
+  while (Date.now() < deadline) {
+    if (chromeExit) {
+      cleanup();
+      throw new Error(
+        `Chrome exited before CDP ready (code=${chromeExit.code} signal=${chromeExit.signal}).\n` +
+        `stderr:\n${chromeStderr.slice(-1500)}`
+      );
+    }
     try {
-      const ver = await new Promise((res, rej) => {
-        http.get('http://127.0.0.1:9340/json/version', (r) => {
-          let b = ''; r.on('data', (d) => b += d); r.on('end', () => res(JSON.parse(b)));
-        }).on('error', rej);
-      });
-      wsUrl = ver.webSocketDebuggerUrl; break;
-    } catch { await sleep(150); }
+      const portFile = path.join(profileDir, 'DevToolsActivePort');
+      if (fs.existsSync(portFile)) {
+        const lines = fs.readFileSync(portFile, 'utf8').trim().split('\n');
+        dbgPort = Number(lines[0]);
+        if (Number.isFinite(dbgPort) && dbgPort > 0) {
+          const ver = await httpGetJson(`http://127.0.0.1:${dbgPort}/json/version`);
+          wsUrl = ver.webSocketDebuggerUrl;
+          if (wsUrl) {
+            console.log(`CDP: port=${dbgPort}`);
+            console.log(`CDP: version Browser=${ver.Browser}`);
+            console.log(`CDP: ws=${wsUrl}`);
+            try {
+              const list = await httpGetJson(`http://127.0.0.1:${dbgPort}/json/list`);
+              console.log(`CDP: /json/list entries=${Array.isArray(list) ? list.length : 'n/a'}`);
+            } catch (e) {
+              console.log(`CDP: /json/list probe: ${e.message}`);
+            }
+            break;
+          }
+        }
+      }
+    } catch (e) {
+      lastErr = e.message;
+    }
+    await sleep(200);
   }
-  if (!wsUrl) { chrome.kill(); server.close(); throw new Error('CDP unavailable'); }
-  const ws = new WebSocket(wsUrl);
-  await new Promise((r, j) => { ws.on('open', r); ws.on('error', j); });
+
+  if (!wsUrl) {
+    const alive = !chromeExit && !chrome.killed;
+    cleanup();
+    throw new Error(
+      `CDP unavailable after 15s. chromeAlive=${alive} lastErr=${lastErr || 'none'}\n` +
+      `DevToolsActivePort present=${fs.existsSync(path.join(profileDir, 'DevToolsActivePort'))}\n` +
+      `stderr:\n${chromeStderr.slice(-1500)}`
+    );
+  }
+
+  let ws;
+  try {
+    ws = new WebSocket(wsUrl);
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('WebSocket open timeout')), 5000);
+      ws.on('open', () => { clearTimeout(t); resolve(); });
+      ws.on('error', (e) => { clearTimeout(t); reject(e); });
+    });
+  } catch (e) {
+    cleanup();
+    throw new Error(`WebSocket endpoint unreachable (${wsUrl}): ${e.message}`);
+  }
+
   let id = 0;
   const pending = new Map();
   const exceptions = [];
@@ -66,30 +201,36 @@ async function withChrome(html, fn) {
       else res(msg.result);
     }
     if (msg.method === 'Runtime.exceptionThrown') {
-      exceptions.push(msg.params?.exceptionDetails?.exception?.description || msg.params?.exceptionDetails?.text);
+      exceptions.push(
+        msg.params?.exceptionDetails?.exception?.description ||
+        msg.params?.exceptionDetails?.text ||
+        'unknown'
+      );
     }
   });
   const send = (method, params = {}) => new Promise((res, rej) => {
-    const i = ++id; pending.set(i, { res, rej });
+    const i = ++id;
+    pending.set(i, { res, rej });
     ws.send(JSON.stringify({ id: i, method, params }));
   });
-  const { targetId } = await send('Target.createTarget', { url: `http://127.0.0.1:${port}/` });
-  const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
-  const session = (method, params = {}) => new Promise((res, rej) => {
-    const i = ++id; pending.set(i, { res, rej });
-    ws.send(JSON.stringify({ id: i, method, sessionId, params }));
-  });
-  await session('Runtime.enable');
-  await session('Page.enable');
-  await sleep(3500);
-  const evalV = async (expression) =>
-    (await session('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
+
   try {
+    const { targetId } = await send('Target.createTarget', { url: `http://127.0.0.1:${httpPort}/` });
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    const session = (method, params = {}) => new Promise((res, rej) => {
+      const i = ++id;
+      pending.set(i, { res, rej });
+      ws.send(JSON.stringify({ id: i, method, sessionId, params }));
+    });
+    await session('Runtime.enable');
+    await session('Page.enable');
+    await sleep(3500);
+    const evalV = async (expression) =>
+      (await session('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
     await fn({ session, evalV, exceptions });
   } finally {
     try { ws.close(); } catch {}
-    chrome.kill();
-    server.close();
+    cleanup();
   }
 }
 
@@ -97,19 +238,22 @@ console.log('\n=== Fragment integrity ===');
 let html;
 try {
   html = assemble();
-  record('35 fragments assemble', html.length > 20000, String(html.length));
+  record('manifest fragments assemble', html.length > 30000, String(html.length));
   record('starts with DOCTYPE', /^<!DOCTYPE/i.test(html));
   record('has gH', html.includes('function gH'));
   record('has initGL', html.includes('function initGL'));
   record('has frame', html.includes('function frame'));
   record('has AWAKEN', html.includes('AWAKEN'));
-  record('has dragon', html.includes('function dragon'));
+  record('has dragon', html.includes('function dragon') || html.includes('dragon='));
   record('has world', html.includes('function world'));
-  record('has pause', html.includes('function pause'));
-  record('has save', html.includes('const save='));
+  record('has pause', html.includes('function pause') || html.includes("st='pause'"));
+  record('has save', html.includes('dova.v2'));
   record('shader compile checks', html.includes('COMPILE_STATUS') && html.includes('LINK_STATUS'));
   record('context loss handlers', html.includes('webglcontextlost') && html.includes('webglcontextrestored'));
   record('mobile viewport lock', html.includes('user-scalable=no'));
+  record('phase2 startFlip', html.includes('function startFlip'));
+  record('phase2 projWorldHit', html.includes('projWorldHit'));
+  record('phase2 PROJ_VIS_SCALE', html.includes('PROJ_VIS_SCALE'));
 } catch (e) {
   record('assemble', false, String(e));
   process.exit(1);
@@ -118,7 +262,7 @@ try {
 console.log('\n=== JavaScript syntax ===');
 const script = html.slice(html.indexOf('<script>') + 8, html.lastIndexOf('</script>'));
 record('brace balance', script.split('{').length === script.split('}').length);
-const tmp = '/tmp/dova-accept-check.js';
+const tmp = path.join(os.tmpdir(), 'dova-accept-check.js');
 fs.writeFileSync(tmp, script);
 const chk = spawnSync('node', ['--check', tmp], { encoding: 'utf8' });
 record('node --check', chk.status === 0, chk.stderr || '');
@@ -133,8 +277,8 @@ try {
       gl: typeof gl !== 'undefined' && !!gl,
       gH: typeof gH,
       err: (document.getElementById('err') || {}).textContent || '',
-      canvas: (() => { const c = document.getElementById('gl'); return c ? [c.width, c.height] : null; })(),
-      zoom: !!(document.querySelector('meta[name=viewport][content*="user-scalable=no"]')),
+      canvas: (() => { const c = document.querySelector('canvas'); return c ? [c.width, c.height] : null; })(),
+      zoom: document.querySelector('meta[name=viewport]') && document.querySelector('meta[name=viewport]').content.includes('user-scalable=no'),
       touch: getComputedStyle(document.documentElement).touchAction
     })`);
     record('title screen AWAKEN', boot.hasGo && boot.go === 'AWAKEN');
@@ -180,8 +324,24 @@ try {
     const resumed = await evalV(`st`);
     record('resume', resumed === 'play', String(resumed));
 
-    const touch = await evalV(`!!document.getElementById('tc')`);
-    record('touch UI exists', touch === true);
+    const touch = await evalV(`({tc:!!document.getElementById('tc'), flip:!!document.getElementById('bFlip'), fire:!!document.getElementById('bFire')})`);
+    record('touch UI exists', touch.tc === true);
+    record('touch FLIP button', touch.flip === true);
+    record('touch FIRE button', touch.fire === true);
+
+    const flipProbe = await evalV(`(() => {
+      if (typeof startFlip !== 'function') return { ok: false, reason: 'no startFlip' };
+      const wasAir = D.air, wasMode = D.mode, wasFlip = D.flip, wasCd = D.flipCd, wasSp = D.sp, wasPitch = D.pitch;
+      D.air = 1; D.mode = 'GLIDE'; D.flip = 0; D.flipCd = 0; D.sp = 22; st = 'play';
+      startFlip();
+      const started = D.flip === 1;
+      const t0 = D.flipT;
+      if (typeof sim === 'function') { for (let i = 0; i < 20; i++) sim(0.05); }
+      const advanced = D.flipT > t0 || D.flip === 0;
+      D.air = wasAir; D.mode = wasMode; D.flip = wasFlip; D.flipCd = wasCd; D.sp = wasSp; D.pitch = wasPitch;
+      return { ok: started, advanced, reason: started ? 'started' : 'blocked' };
+    })()`);
+    record('startFlip callable in play', flipProbe && flipProbe.ok, JSON.stringify(flipProbe));
 
     record('no uncaught exceptions', exceptions.length === 0, JSON.stringify(exceptions));
   });

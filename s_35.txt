@@ -1,54 +1,83 @@
-/* ===== DOVA COMBAT CORE v0.4.3 — projectile engine ===== */
+/* ===== DOVA COMBAT CORE v0.4.5 — projectile engine (Phase 2.1) ===== */
 const AFF={IGNIS:{c:OR,g:.9,grav:.8,spd:42,cost:8,cd:.35,name:'IGNIS'},AERIS:{c:TQ,g:.7,grav:.15,spd:55,cost:6,cd:.28,name:'AERIS'},
 TERRA:{c:ST,g:.4,grav:1.6,spd:32,cost:10,cd:.45,name:'TERRA'},PELAGIA:{c:WB,g:.75,grav:.5,spd:40,cost:7,cd:.32,name:'PELAGIA'},
 UMBRA:{c:DK2,g:.85,grav:.3,spd:48,cost:9,cd:.4,name:'UMBRA'},LUX:{c:GD,g:1,grav:.2,spd:50,cost:8,cd:.3,name:'LUX'}};
 const AFFL=['IGNIS','AERIS','TERRA','PELAGIA','UMBRA','LUX'];
 const AFF_CHARGE_COST=2.2,AFF_CHARGE_CD=1.4;
+const PROJ_VIS_SCALE=2.35; /* visual size + collision radius scale together */
 let curAff=0;
 const PROJ=[],MAX_PROJ=48;
 function poolProj(){for(let i=0;i<PROJ.length;i++)if(!PROJ[i].alive)return PROJ[i];
-  if(PROJ.length<MAX_PROJ){const p={alive:0,x:0,y:0,z:0,vx:0,vy:0,vz:0,life:0,t:0,r:0,aff:'IGNIS',col:OR,g:0,grav:0,dmg:0,owner:0,charged:0,spin:0};PROJ.push(p);return p}return null}
+  if(PROJ.length<MAX_PROJ){const p={alive:0,x:0,y:0,z:0,vx:0,vy:0,vz:0,life:0,t:0,r:0,aff:'IGNIS',col:OR,g:0,grav:0,dmg:0,owner:0,charged:0,spin:0,hitIds:null};PROJ.push(p);return p}return null}
 function shotCost(aff,charged){const a=AFF[aff]||AFF.IGNIS;return a.cost*(charged?AFF_CHARGE_COST:1)}
 function fireProj(ox,oy,oz,dx,dy,dz,aff,charged,owner){
   const a=AFF[aff]||AFF.IGNIS;const ch=!!charged;
-  // player only: validate AETHER for this affinity + charge before pool/spawn
-  if(owner===0){
-    const need=a.cost*(ch?AFF_CHARGE_COST:1);
-    if(D.shotCd>0||D.aeth<need)return null;
-  }
+  if(owner===0){const need=a.cost*(ch?AFF_CHARGE_COST:1);if(D.shotCd>0||D.aeth<need)return null}
   const p=poolProj();if(!p)return null;
   const sc=ch?1.85:1,spd=a.spd*(ch?1.25:1);
   const l=Math.hypot(dx,dy,dz)||1;dx/=l;dy/=l;dz/=l;
   p.alive=1;p.x=ox;p.y=oy;p.z=oz;p.vx=dx*spd;p.vy=dy*spd;p.vz=dz*spd;
-  p.life=ch?2.8:1.6;p.t=p.life;p.r=(ch?.55:.28)*sc;p.aff=aff;p.col=a.c;p.g=a.g;
+  p.life=ch?2.8:1.6;p.t=p.life;
+  p.r=(ch?.55:.28)*sc*PROJ_VIS_SCALE;p.aff=aff;p.col=a.c;p.g=a.g;
   p.grav=a.grav;p.dmg=(ch?22:9)*sc;p.owner=owner||0;p.charged=ch;p.spin=0;
+  p.hitIds=Object.create(null); /* per-projectile discrete world hit tracking */
   if(owner===0){D.aeth=Math.max(0,D.aeth-(a.cost*(ch?AFF_CHARGE_COST:1)));D.shotCd=a.cd*(ch?AFF_CHARGE_CD:1)}
   nz(.12,ch?220:380,.1,ch?-80:40);tone(ch?70:140,.15,'sawtooth',.07,ch?-30:80);
   return p}
+/* discrete world hit: one application per object id per projectile (same pipeline as breath) */
+function projWorldHit(p){
+  if(p.owner!==0||typeof applyElement!=='function'||typeof IO==='undefined')return;
+  const rad=p.r+0.35;
+  const base=p.charged?2.2:1.15;
+  const affMul=p.aff==='IGNIS'?1.35:p.aff==='LUX'?0.7:0.4;
+  const pow=base*affMul;
+  for(let i=0;i<IO.length;i++){
+    const o=IO[i];if(!o||!o.id)continue;
+    if(o.hp<=0&&o.type!=='brazier'&&o.type!=='seal')continue;
+    if(p.hitIds[o.id])continue;
+    const d=Math.hypot(p.x-o.x,p.y-o.y,p.z-o.z);
+    if(d>rad+o.r)continue;
+    p.hitIds[o.id]=1;
+    applyElement(p.aff,p.x,p.y,p.z,rad+1.5,pow*(1-d/(rad+o.r+1e-6)));
+  }
+}
 function projUpdate(dt){
   for(let i=0;i<PROJ.length;i++){const p=PROJ[i];if(!p.alive)continue;p.t-=dt;if(p.t<=0){p.alive=0;continue}
     p.vy-=p.grav*9*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.spin+=dt*8;
-    if(Math.random()<dt*18)emit(p.x,p.y,p.z,(Math.random()-.5)*2,(Math.random()-.5)*2,(Math.random()-.5)*2,.2+.15*Math.random(),p.r*.6,p.col,1);
+    if(Math.random()<dt*22)emit(p.x,p.y,p.z,(Math.random()-.5)*2,(Math.random()-.5)*2,(Math.random()-.5)*2,.22+.15*Math.random(),p.r*.5,p.col,1);
+    if(p.aff==='IGNIS'&&Math.random()<dt*10)emit(p.x,p.y,p.z,(Math.random()-.5)*.6,1+Math.random()*.8,(Math.random()-.5)*.6,.3,p.r*.3,GD,1);
     const gh=gH(p.x,p.z,p.y);if(p.y<gh+.3||p.y<-400){impactProj(p);continue}
     if(p.owner!==0&&st==='play'){const d=Math.hypot(p.x-P.x,p.y-P.y,p.z-P.z);if(d<2.8+p.r){hitPlayer(p);impactProj(p);continue}}
     if(p.owner===0){for(let j=0;j<DRONES.length;j++){const dr=DRONES[j];if(!dr.alive)continue;const d=Math.hypot(p.x-dr.x,p.y-dr.y,p.z-dr.z);if(d<dr.rad+p.r){hitEntity(dr,p);impactProj(p);break}}}
-  }}
-function impactProj(p){p.alive=0;const n=p.charged?14:7;for(let i=0;i<n;i++)emit(p.x,p.y,p.z,(Math.random()-.5)*10,2+Math.random()*6,(Math.random()-.5)*10,.5+Math.random()*.6,p.r*(.4+Math.random()*.5),p.col,1);
-  nz(.2,p.charged?120:200,.18,p.charged?-100:-40)
-  /* anatomy hit markers only from hitEntity/hitPlayer after pickPartAt success */}
-function drawProjs(){for(let i=0;i<PROJ.length;i++){const p=PROJ[i];if(!p.alive)continue;const s=p.r*(.7+.3*(p.t/p.life));bx(I4,p.x,p.y,p.z,s,s,s,p.col,p.g);if(p.charged)bx(I4,p.x,p.y,p.z,s*1.6,s*1.6,s*1.6,p.col,.25)}}
+    /* discrete world collisions (not per-frame damage) */
+    projWorldHit(p)}
+}
+function impactProj(p){p.alive=0;
+  const n=p.charged?16:9;for(let i=0;i<n;i++)emit(p.x,p.y,p.z,(Math.random()-.5)*11,2+Math.random()*7,(Math.random()-.5)*11,.5+Math.random()*.65,p.r*(.35+Math.random()*.5),p.col,1);
+  if(p.aff==='IGNIS')for(let i=0;i<5;i++)emit(p.x,p.y,p.z,(Math.random()-.5)*3.5,1+Math.random()*2.5,(Math.random()-.5)*3.5,.85,p.r*.35,GD,1);
+  nz(.22,p.charged?110:190,.2,p.charged?-110:-45);
+  /* final impact burst through same pipeline; hitIds prevents double-hit of already-marked ids */
+  if(p.owner===0&&typeof applyElement==='function'&&typeof IO!=='undefined'){
+    const rad=p.r*2+2.2;const base=p.charged?2.8:1.5;const affMul=p.aff==='IGNIS'?1.4:1;
+    for(let i=0;i<IO.length;i++){const o=IO[i];if(!o||!o.id)continue;
+      if(o.hp<=0&&o.type!=='brazier'&&o.type!=='seal')continue;
+      const d=Math.hypot(p.x-o.x,p.y-o.y,p.z-o.z);if(d>rad+o.r)continue;
+      if(p.hitIds&&p.hitIds[o.id])continue;if(p.hitIds)p.hitIds[o.id]=1;
+      applyElement(p.aff,p.x,p.y,p.z,rad,base*affMul*(1-d/(rad+o.r+1e-6)))}}
+}
+function drawProjs(){for(let i=0;i<PROJ.length;i++){const p=PROJ[i];if(!p.alive)continue;
+  const life=Math.max(.05,p.t/p.life),s=p.r*(.65+.35*life);
+  bx(I4,p.x,p.y,p.z,s*.42,s*.42,s*.42,GD,.92);
+  bx(I4,p.x,p.y,p.z,s,s,s,p.col,p.g);
+  bx(I4,p.x,p.y,p.z,s*1.5,s*1.5,s*1.5,p.col,.2);
+  if(p.charged)bx(I4,p.x,p.y,p.z,s*2.0,s*2.0,s*2.0,p.col,.11)}}
 let shotHold=0,shotWas=0,shotCh=0;D.shotCd=0;
 function shotInput(dt){
   const want=!!(K.KeyC||K.Mouse0||tb.Shot)&&st==='play';
   if(want){shotHold+=dt;shotWas=1;if(shotHold>.12&&!shotCh)shotCh=1}
   else if(shotWas){
     const charged=shotHold>.28;shotHold=0;shotWas=0;shotCh=0;
-    if(D.shotCd<=0){
-      const aff=AFFL[curAff],need=shotCost(aff,charged);
-      if(D.aeth>=need){
-        const mp=mouthPos();
-        fireProj(mp[0]+mp[3]*1.2,mp[1]+mp[4]*1.2,mp[2]+mp[5]*1.2,mp[3],mp[4],mp[5],aff,charged,0);
-      }
-    }
+    if(D.shotCd<=0){const aff=AFFL[curAff],need=shotCost(aff,charged);
+      if(D.aeth>=need){const mp=mouthPos();fireProj(mp[0]+mp[3]*1.2,mp[1]+mp[4]*1.2,mp[2]+mp[5]*1.2,mp[3],mp[4],mp[5],aff,charged,0)}}
   }
   if(D.shotCd>0)D.shotCd-=dt}
