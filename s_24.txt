@@ -7,6 +7,6 @@ ct?Math.sin(tm*4)*.8:0),14,act?2.6:1.5,act?TQ:GD,act?1:.4)}
  for(let i=0;i<trail.length;i++){const q=trail[i],s=1.4*(i/trail.length);bx(I4,q[0],q[1],q[2],s,s,s,TQ,1)}
  drawFireWorld()}
 function dragon(M){const f=D.fold,a=D.amp*(1-f*.8),c=cl(D.core*(.85+.15*Math.sin(tm*5))+D.fireOn*D.fireI*.5,0,1),air=D.air;
- bx(M,0,0,0,2.2,1.9,5.2,DK);bx(M,0,1,.2,1.7,.5,3.6,DK2);bx(M,0,-.95,.3,1.6,.3,3.4,DK2);bx(M,0,1.2,-1.4,.5,.3,3,GD,.5*c);
- for(let i=0;i<5;i++)bx(M,0,1.4,-.5-i*.75,.45,.9-.1*i,.7,GD,.4*c,0,pyrM);
- dr(cubeM,mul(M,mul(T(0,1.1,1),mul(RY(tm*1.5),Sc(.9,.9,.9)))),TQ,c);dr(cubeM,mul(M,mul(T(0,1.1,1),mul(RX(tm*1.2),Sc(1.5,.15,1.5)))),GD,c*.8);bx(M,0,-.2
+ bx(M,0,0,0,2.2,1.9,5.2,skinB);bx(M,0,1,.2,1.7,.5,3.6,skinB2);bx(M,0,-.95,.3,1.6,.3,3.4,skinB2);bx(M,0,1.2,-1.4,.5,.3,3,skinA,.5*c);
+ for(let i=0;i<5;i++)bx(M,0,1.4,-.5-i*.75,.45,.9-.1*i,.7,skinA,.4*c,0,pyrM);
+ dr(cubeM,mul(M,mul(T(0,1.1,1),mul(RY(tm*1.5),Sc(.9,.9,.9)))),TQ,c);dr(cubeM,mul(M,mul(T(0,1.1,1),mul(RX(tm*1.2),Sc(1.5,.15,1.5)))),skin
