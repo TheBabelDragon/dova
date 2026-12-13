@@ -1,6 +1,6 @@
 st('Edge of the Reach','turning back','#ffc857')}
   if(D.flipCd>0)D.flipCd-=dt;
-  D.mode=D.flip>0?'FLIP':D.tkt>0?'TAKEOFF':(D.sp<13.5&&D.tkt<=0)?'SLOW':alt<9&&D.vs+Math.sin(D.pitch)*D.sp<-3&&D.sp<30?'LANDING':D.pitch<-.3?'DIVE':D.pitch>.2?'CLIMB':'GLIDE'}}
+  D.mode=D.flip>0?'FLIP':D.tkt>0?'TAKEOFF':(D.sp<13.5&&D.tkt<=0)?'SLOW':alt<9&&D.vs+Math.sin(D.pitch)*D.sp<-3&&D.sp<30?'LANDING':D.pitch<-.3?'DIVE':D.pitch>.2?'CLIMB':'GLIDE'}
  if(D.mode!=='GROUNDED'){const c=Math.cos(D.pitch);P.x+=Math.sin(D.yaw)*c*D.sp*dt;P.z+=Math.cos(D.yaw)*c*D.sp*dt;P.y+=(Math.sin(D.pitch)*D.sp+D.vs)*dt}
  else{P.x+=Math.sin(D.yaw)*D.sp*dt;P.z+=Math.cos(D.yaw)*D.sp*dt}
  const g2=gH(P.x,P.z,P.y);
