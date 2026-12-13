@@ -1,0 +1,74 @@
+/* ===== training drones ===== */
+const DRONES=[],MAX_DR=6;
+function spawnDrone(x,y,z){
+  if(DRONES.length>=MAX_DR){for(let i=0;i<DRONES.length;i++){const d=DRONES[i];if(!d.alive){d.alive=1;d.x=x;d.y=y;d.z=z;d.vx=0;d.vy=0;d.vz=0;d.yaw=Math.random()*6.28;d.hp=80;d.anat=makeAnatomy();d.rad=2.4;d.cd=1+Math.random();d.phase=Math.random()*6.28;d.tgtT=0;return d}}return null}
+  const d={alive:1,x:x,y:y,z:z,vx:0,vy:0,vz:0,yaw:Math.random()*6.28,hp:80,anat:makeAnatomy(),rad:2.4,cd:1+Math.random(),phase:Math.random()*6.28,tgtT:0};
+  DRONES.push(d);return d}
+function seedDrones(){const sx=[80,-70,120,-40,30],sy=[40,55,70,45,60],sz=[-60,90,40,-110,140];
+  for(let i=0;i<5;i++)spawnDrone(sx[i],sy[i],sz[i])}
+seedDrones();
+function hitEntity(ent,p){
+  const pid=pickPartAt(ent,p.x,p.y,p.z);
+  if(pid<0)return; // miss: no marker, no damage, no feed
+  hitMark(p.x,p.y,p.z);
+  const before=ent.anat.mask&PARTS[pid].bit;
+  applyDamage(ent,pid,p.dmg,p.vx*.4,p.vy*.3,p.vz*.4);
+  if(before&&!(ent.anat.mask&PARTS[pid].bit))killFeed(PARTS[pid].name.toUpperCase()+' HIT');
+  const bits=ent.anat.mask;let n=0;for(let i=0;i<9;i++)if(bits&(1<<i))n++;
+  if(!(bits&256)||n<=2){ent.alive=0;for(let k=0;k<16;k++)emit(ent.x,ent.y,ent.z,(Math.random()-.5)*12,2+Math.random()*8,(Math.random()-.5)*12,1.2,.5,OR,1);
+    killFeed('DRONE DOWN');nz(.45,100,.3,-80);chime()}}
+function droneUpdate(dt){
+  if(st!=='play')return;
+  for(let i=0;i<DRONES.length;i++){const d=DRONES[i];if(!d.alive)continue;
+    d.phase+=dt;d.tgtT-=dt;d.cd-=dt;
+    const dx=P.x-d.x,dy=P.y-d.y,dz=P.z-d.z,dist=Math.hypot(dx,dy,dz)||1;
+    const prefer=dist>55?1:dist<18?-1:.15,ox=-dz/dist,oz=dx/dist;
+    d.vx+=(dx/dist*prefer*8+ox*10-d.vx)*dt*1.4;
+    d.vy+=((P.y+8+Math.sin(d.phase*1.3)*6)-d.y)*dt*.8-d.vy*dt*2;
+    d.vz+=(dz/dist*prefer*8+oz*10-d.vz)*dt*1.4;
+    d.x+=d.vx*dt;d.y+=d.vy*dt;d.z+=d.vz*dt;d.yaw=Math.atan2(d.vx,d.vz);
+    // drones: owner=1 — no player AETHER check/consume inside fireProj
+    if(d.cd<=0&&dist<90&&dist>12){d.cd=1.6+Math.random()*.8;
+      fireProj(d.x,d.y+.5,d.z,dx/dist,dy/dist+.05,dz/dist,AFFL[(Math.random()*6)|0],Math.random()<.25,1)}}
+  let alive=0;for(let i=0;i<DRONES.length;i++)if(DRONES[i].alive)alive++;
+  if(alive<3&&Math.random()<dt*.15){const a=Math.random()*6.28,r=60+Math.random()*80;
+    spawnDrone(P.x+Math.sin(a)*r,P.y+20+Math.random()*30,P.z+Math.cos(a)*r)}}
+/* combat-local matrix scratch — distinct buffers, no nested aliasing */
+const _dA=I(),_dB=I(),_dC=I(),_dD=I(),_dE=I();
+function _setI(m){m[0]=1;m[1]=0;m[2]=0;m[3]=0;m[4]=0;m[5]=1;m[6]=0;m[7]=0;m[8]=0;m[9]=0;m[10]=1;m[11]=0;m[12]=0;m[13]=0;m[14]=0;m[15]=1;return m}
+function _setT(m,x,y,z){_setI(m);m[12]=x;m[13]=y;m[14]=z;return m}
+function _setRY(m,a){_setI(m);const c=Math.cos(a),s=Math.sin(a);m[0]=c;m[2]=-s;m[8]=s;m[10]=c;return m}
+function _setSc(m,x,y,z){_setI(m);m[0]=x;m[5]=y;m[10]=z;return m}
+function _mulInto(o,a,b){for(let i=0;i<4;i++)for(let j=0;j<4;j++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+j]*b[i*4+k];o[i*4+j]=s}return o}
+function drawDrones(){
+  for(let i=0;i<DRONES.length;i++){const d=DRONES[i];if(!d.alive)continue;
+    // M = T(pos) * RY(yaw) into _dC (inputs _dA/_dB distinct from out)
+    _setT(_dA,d.x,d.y,d.z);_setRY(_dB,d.yaw);_mulInto(_dC,_dA,_dB);
+    const M=_dC,m=d.anat.mask,c=cl(.5+.2*Math.sin(tm*3),0,1);
+    bx(M,0,0,0,1.6,1.2,2.4,DK);bx(M,0,.6,0,1.1,.35,1.6,DK2);
+    if(m&256){
+      _setT(_dA,0,.4,.3);_setSc(_dB,.7,.7,.7);_mulInto(_dD,_dA,_dB);_mulInto(_dE,M,_dD);
+      dr(cubeM,_dE,TQ,c)}
+    if(m&1)bx(M,-1.5,.3,0,1.8,.15,.5,DK2);else bx(M,-1.1,.3,0,.5,.2,.35,ST,0);
+    if(m&2)bx(M,1.5,.3,0,1.8,.15,.5,DK2);else bx(M,1.1,.3,0,.5,.2,.35,ST,0);
+    if(m&32){_setT(_dA,0,0,-1.2);_mulInto(_dB,M,_dA);bx(_dB,0,0,-.8,.5,.4,1.4,DK2)}
+    if(m&4)bx(M,-.35,.9,.6,.2,.5,.2,GD,.3);if(m&8)bx(M,.35,.9,.6,.2,.5,.2,GD,.3);
+    if(m&16){bx(M,0,.85,-.2,.25,.35,.3,GD,.25*c);bx(M,0,.85,-.6,.25,.35,.3,GD,.25*c);bx(M,0,.85,-1.0,.25,.35,.3,GD,.25*c)}}}
+const MAX_MARK=24,MAX_FEED=8;
+const MARKS=new Array(MAX_MARK);for(let i=0;i<MAX_MARK;i++)MARKS[i]={alive:0,x:0,y:0,z:0,t:0};
+const FEEDS=new Array(MAX_FEED);for(let i=0;i<MAX_FEED;i++)FEEDS[i]={alive:0,msg:'',t:0};
+function hitMark(x,y,z){for(let i=0;i<MAX_MARK;i++)if(!MARKS[i].alive){const m=MARKS[i];m.alive=1;m.x=x;m.y=y;m.z=z;m.t=.45;return}
+  const m=MARKS[0];m.alive=1;m.x=x;m.y=y;m.z=z;m.t=.45}
+function killFeed(msg){for(let i=0;i<MAX_FEED;i++)if(!FEEDS[i].alive){const f=FEEDS[i];f.alive=1;f.msg=msg;f.t=3.2;return}
+  const f=FEEDS[0];f.alive=1;f.msg=msg;f.t=3.2}
+function combatHud(W,H){
+  if(D.dmgFlash>0){hx.fillStyle='rgba(255,40,30,'+(D.dmgFlash*.35)+')';hx.fillRect(0,0,W,H)}
+  hx.textAlign='right';hx.font='12px Cinzel,serif';let row=0;
+  for(let i=0;i<MAX_FEED;i++){const f=FEEDS[i];if(!f.alive)continue;hx.globalAlpha=Math.min(1,f.t*2);
+    hx.fillStyle='#ffc857';hx.fillText(f.msg,W-16,80+row*18);row++}
+  hx.globalAlpha=1;
+  const af=AFF[AFFL[curAff]];hx.textAlign='left';hx.fillStyle='rgb('+(af.c[0]*255|0)+','+(af.c[1]*255|0)+','+(af.c[2]*255|0)+')';
+  hx.font='12px Cinzel';hx.fillText(af.name+(shotCh?' CHARGING':''),16,H-56);
+  if(D.shotCd>0){hx.fillStyle='rgba(255,200,80,.5)';hx.fillRect(16,H-48,60*(D.shotCd/.5),4)}
+  hx.font='10px monospace';let px=16;for(let i=0;i<9;i++){hx.fillStyle=playerAnat.mask&PARTS[i].bit?'#5ff3e0':'#442222';
+    hx.fillText(PARTS[i].name.slice(0,2),px,H-64);px+=22}}

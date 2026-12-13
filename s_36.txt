@@ -1,0 +1,73 @@
+/* ===== anatomy registry + damage mask (shared player/drones) ===== */
+const PARTS=[
+  {id:0,bit:1,name:'wingL',hp:40,slot:'wing',lx:-1.5,ly:.7,lz:.9,hx:2.2,hy:1.2,hz:1.4},
+  {id:1,bit:2,name:'wingR',hp:40,slot:'wing',lx:1.5,ly:.7,lz:.9,hx:2.2,hy:1.2,hz:1.4},
+  {id:2,bit:4,name:'hornL',hp:18,slot:'horn',lx:-.45,ly:2.1,lz:4.6,hx:.5,hy:.9,hz:.5},
+  {id:3,bit:8,name:'hornR',hp:18,slot:'horn',lx:.45,ly:2.1,lz:4.6,hx:.5,hy:.9,hz:.5},
+  {id:4,bit:16,name:'spine',hp:28,slot:'spine',lx:0,ly:1.5,lz:-.8,hx:.6,hy:1.1,hz:2.2},
+  {id:5,bit:32,name:'tail',hp:32,slot:'tail',lx:0,ly:0,lz:-4.2,hx:1.2,hy:1.0,hz:3.5},
+  {id:6,bit:64,name:'plateA',hp:22,slot:'plate',lx:-1.15,ly:.15,lz:.2,hx:.5,hy:1.0,hz:2.0},
+  {id:7,bit:128,name:'plateB',hp:22,slot:'plate',lx:1.15,ly:.15,lz:.2,hx:.5,hy:1.0,hz:2.0},
+  {id:8,bit:256,name:'core',hp:55,slot:'core',lx:0,ly:1.1,lz:1.0,hx:.9,hy:.9,hz:.9}
+];
+const FULL_MASK=0x1FF;
+function makeAnatomy(){const a={mask:FULL_MASK|0,hp:new Float32Array(9),max:new Float32Array(9)};
+  for(let i=0;i<9;i++){a.hp[i]=PARTS[i].hp;a.max[i]=PARTS[i].hp}return a}
+const playerAnat=makeAnatomy();
+const _att=[0,0,0],_loc=[0,0,0];
+const _hitEnt={x:0,y:0,z:0,yaw:0,anat:null};
+function partWorld(ent,pid,out){
+  const pt=PARTS[pid],cy=Math.cos(ent.yaw||0),sy=Math.sin(ent.yaw||0);
+  const lx=pt.lx,ly=pt.ly,lz=pt.lz;
+  out[0]=ent.x+lx*cy+lz*sy;out[1]=ent.y+ly;out[2]=ent.z+-lx*sy+lz*cy;return out}
+const DEBRIS=[],MAX_DEB=36;
+function poolDeb(){for(let i=0;i<DEBRIS.length;i++)if(!DEBRIS[i].alive)return DEBRIS[i];
+  if(DEBRIS.length<MAX_DEB){const d={alive:0,x:0,y:0,z:0,vx:0,vy:0,vz:0,rx:0,ry:0,rz:0,life:0,t:0,col:DK2,sz:.5,pid:0};DEBRIS.push(d);return d}return null}
+function detachPart(ent,pid,ivx,ivy,ivz){
+  const a=ent.anat,bit=PARTS[pid].bit;if(!(a.mask&bit))return;
+  a.mask=(a.mask&~bit)|0;a.hp[pid]=0;partWorld(ent,pid,_att);
+  const d=poolDeb();if(d){d.alive=1;d.x=_att[0];d.y=_att[1];d.z=_att[2];
+    d.vx=(ivx||0)+(Math.random()-.5)*8;d.vy=(ivy||0)+3+Math.random()*4;d.vz=(ivz||0)+(Math.random()-.5)*8;
+    d.rx=(Math.random()-.5)*6;d.ry=(Math.random()-.5)*6;d.rz=(Math.random()-.5)*6;
+    d.life=3.5+Math.random();d.t=d.life;d.col=PARTS[pid].slot==='core'?TQ:DK2;d.sz=.4+.3*Math.random();d.pid=pid}
+  for(let k=0;k<8;k++)emit(_att[0],_att[1],_att[2],(Math.random()-.5)*6,1+Math.random()*4,(Math.random()-.5)*6,.8,.35,OR,1);
+  if(PARTS[pid].slot==='core')for(let k=0;k<6;k++)emit(_att[0],_att[1],_att[2],(Math.random()-.5)*3,2,(Math.random()-.5)*3,1.5,.25,TQ,1);
+  if(PARTS[pid].slot==='wing')D.glideGrace=2.8;
+  nz(.35,150,.22,-60);toast(PARTS[pid].name.toUpperCase()+' SEVERED','','#ff8a5c')}
+function debUpdate(dt){for(let i=0;i<DEBRIS.length;i++){const d=DEBRIS[i];if(!d.alive)continue;d.t-=dt;if(d.t<=0){d.alive=0;continue}
+  d.vy-=12*dt;d.x+=d.vx*dt;d.y+=d.vy*dt;d.z+=d.vz*dt;d.rx+=dt*4;d.ry+=dt*3;
+  const gh=gH(d.x,d.z,d.y);if(d.y<gh+.2){d.y=gh+.2;d.vy*=-.25;d.vx*=.7;d.vz*=.7}}}
+function drawDeb(){for(let i=0;i<DEBRIS.length;i++){const d=DEBRIS[i];if(!d.alive)continue;const a=d.t/d.life,s=d.sz*(.5+.5*a);
+  bx(I4,d.x,d.y,d.z,s,s*.7,s,d.col,PARTS[d.pid].slot==='core'?.6:0)}}
+const PEN={lift:1,turn:1,stab:1,coreOpen:0,wings:2,asym:0};
+function updatePenalties(){const m=playerAnat.mask,wl=m&1?1:0,wr=m&2?1:0;PEN.wings=wl+wr;
+  PEN.lift=PEN.wings===2?1:PEN.wings===1?.65:.32;PEN.turn=PEN.wings===2?1:PEN.wings===1?.72:.42;
+  PEN.stab=m&32?1:.55;PEN.coreOpen=m&256?0:1;PEN.asym=wl-wr}
+D.glideGrace=0;D.dmgFlash=0;
+/* yaw-local AABB pick — returns -1 on miss (no fallback damage) */
+function pickPartAt(ent,wx,wy,wz){
+  const cy=Math.cos(ent.yaw||0),sy=Math.sin(ent.yaw||0);
+  const dx=wx-ent.x,dy=wy-ent.y,dz=wz-ent.z;
+  _loc[0]=dx*cy-dz*sy;_loc[1]=dy;_loc[2]=dx*sy+dz*cy;
+  let best=-1,bestD=1e9;
+  for(let i=0;i<9;i++){if(!(ent.anat.mask&PARTS[i].bit))continue;const p=PARTS[i];
+    const qx=Math.abs(_loc[0]-p.lx)-p.hx*.5,qy=Math.abs(_loc[1]-p.ly)-p.hy*.5,qz=Math.abs(_loc[2]-p.lz)-p.hz*.5;
+    const ox=qx>0?qx:0,oy=qy>0?qy:0,oz=qz>0?qz:0,d=ox*ox+oy*oy+oz*oz;
+    if(d<bestD){bestD=d;best=i}}
+  if(best<0)return -1;
+  const p=PARTS[best],r=Math.max(p.hx,p.hy,p.hz)*.75+1.2;
+  return bestD<=r*r?best:-1}
+function applyDamage(ent,pid,dmg,ivx,ivy,ivz){
+  if(pid<0||!(ent.anat.mask&PARTS[pid].bit))return;
+  const m2=!(ent.anat.mask&256)?1.45:1;
+  ent.anat.hp[pid]-=dmg*m2;
+  if(ent.anat.hp[pid]<=0)detachPart(ent,pid,ivx,ivy,ivz)}
+function hitPlayer(p){
+  updatePenalties();
+  _hitEnt.x=P.x;_hitEnt.y=P.y;_hitEnt.z=P.z;_hitEnt.yaw=D.yaw;_hitEnt.anat=playerAnat;
+  const pid=pickPartAt(_hitEnt,p.x,p.y,p.z);
+  if(pid<0)return; // genuine miss — no marker, no damage, no flash
+  hitMark(p.x,p.y,p.z);
+  D.dmgFlash=.35;
+  applyDamage(_hitEnt,pid,p.dmg,p.vx*.3,p.vy*.2,p.vz*.3);
+  nz(.25,180,.2);tone(90,.2,'square',.08,-40)}

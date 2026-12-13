@@ -26,7 +26,7 @@ html,body{margin:0;height:100%;background:#0b0714;color:#5ff3e0;font-family:syst
   const show = (t) => { el.textContent = t; };
   const fail = (msg) => {
     el.innerHTML = '<strong class="err">DOVA failed to load</strong><br>' + msg +
-      '<br><br>Expected 35 fragments <code>s_0.txt</code>…<code>s_34.txt</code> next to this page.';
+      '<br><br>Check <code>manifest.json</code> and fragment files next to this page.';
   };
 
   const base = (() => {
@@ -37,34 +37,42 @@ html,body{margin:0;height:100%;background:#0b0714;color:#5ff3e0;font-family:syst
   })();
 
   try {
-    const n = 35;
+    show('Fetching manifest…');
+    const mr = await fetch(base + 'manifest.json', { cache: 'no-cache' });
+    if (!mr.ok) throw new Error('manifest.json HTTP ' + mr.status);
+    const manifest = await mr.json();
+    if (!manifest || !Array.isArray(manifest.fragments) || !manifest.fragments.length)
+      throw new Error('manifest.json missing fragments array');
+
+    const list = manifest.fragments;
+    const n = list.length;
     show('Loading 0/' + n + '…');
     const parts = new Array(n);
     let done = 0;
     const errors = [];
 
-    await Promise.all(Array.from({ length: n }, (_, i) =>
-      fetch(base + 's_' + i + '.txt', { cache: 'no-cache' }).then(async (r) => {
+    await Promise.all(list.map((name, i) =>
+      fetch(base + name, { cache: 'no-cache' }).then(async (r) => {
         if (!r.ok) {
-          errors.push('s_' + i + '.txt HTTP ' + r.status);
+          errors.push(name + ' HTTP ' + r.status);
           return;
         }
         const t = await r.text();
         if (!t || t.length < 20) {
-          errors.push('s_' + i + '.txt empty/truncated (' + (t ? t.length : 0) + ' B)');
+          errors.push(name + ' empty/truncated (' + (t ? t.length : 0) + ' B)');
           return;
         }
         parts[i] = t;
         done++;
         show('Loading ' + done + '/' + n + '…');
       }).catch((e) => {
-        errors.push('s_' + i + '.txt ' + (e && e.message ? e.message : e));
+        errors.push(name + ' ' + (e && e.message ? e.message : e));
       })
     ));
 
     if (errors.length) throw new Error(errors.slice(0, 8).join('; ') + (errors.length > 8 ? '…' : ''));
     for (let i = 0; i < n; i++) {
-      if (typeof parts[i] !== 'string') throw new Error('Missing ordered fragment s_' + i + '.txt');
+      if (typeof parts[i] !== 'string') throw new Error('Missing ordered fragment ' + list[i]);
     }
 
     const html = parts.join('');
