@@ -8,9 +8,9 @@ function seedDrones(){const sx=[80,-70,120,-40,30],sy=[40,55,70,45,60],sz=[-60,9
   for(let i=0;i<5;i++)spawnDrone(sx[i],sy[i],sz[i])}
 seedDrones();
 function hitEntity(ent,p){
-  hitMark(p.x,p.y,p.z);
   const pid=pickPartAt(ent,p.x,p.y,p.z);
-  if(pid<0)return;
+  if(pid<0)return; // miss: no marker, no damage, no feed
+  hitMark(p.x,p.y,p.z);
   const before=ent.anat.mask&PARTS[pid].bit;
   applyDamage(ent,pid,p.dmg,p.vx*.4,p.vy*.3,p.vz*.4);
   if(before&&!(ent.anat.mask&PARTS[pid].bit))killFeed(PARTS[pid].name.toUpperCase()+' HIT');
