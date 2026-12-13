@@ -1,122 +1,221 @@
 /**
- * DOVA Phase 1 combat core — automated static tests (no browser).
+ * DOVA Phase 1 — production-linked combat tests (no browser).
+ * Loads actual s_35 / s_36 / s_37 (and matrix helpers) into a VM sandbox.
  * Run: node tests/combat_core.test.mjs
  */
-import { readFileSync, existsSync } from 'fs';
+import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import vm from 'vm';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '..');
 let fails = 0;
 const ok = (c, m) => { if (!c) { console.log('FAIL', m); fails++; } else console.log('OK  ', m); };
 
-const AFF = {
-  IGNIS: { cost: 8, cd: 0.35 }, AERIS: { cost: 6, cd: 0.28 }, TERRA: { cost: 10, cd: 0.45 },
-  PELAGIA: { cost: 7, cd: 0.32 }, UMBRA: { cost: 9, cd: 0.4 }, LUX: { cost: 8, cd: 0.3 }
-};
-const AFFL = Object.keys(AFF);
-const CHARGE_COST = 2.2, CHARGE_CD = 1.4;
-const shotCost = (aff, ch) => AFF[aff].cost * (ch ? CHARGE_COST : 1);
+const col = (r, g, b) => [r, g, b];
+const marks = [];
+const feeds = [];
+const emits = { n: 0 };
 
-function simFire(state, aff, charged, owner) {
-  const a = AFF[aff], ch = !!charged;
-  if (owner === 0) {
-    const need = a.cost * (ch ? CHARGE_COST : 1);
-    if (state.shotCd > 0 || state.aeth < need) return { ok: false, spawned: false };
-    state.aeth = Math.max(0, state.aeth - need);
-    state.shotCd = a.cd * (ch ? CHARGE_CD : 1);
-  }
-  state.spawns++;
-  return { ok: true, spawned: true };
-}
-
-console.log('--- affinity costs ---');
-for (const aff of AFFL) {
-  ok(shotCost(aff, false) === AFF[aff].cost, `${aff} uncharged cost`);
-  ok(Math.abs(shotCost(aff, true) - AFF[aff].cost * CHARGE_COST) < 1e-9, `${aff} charged cost`);
-}
-
-console.log('--- AETHER boundaries ---');
-for (const aff of AFFL) {
-  for (const ch of [false, true]) {
-    const need = shotCost(aff, ch);
-    let S = { aeth: need, shotCd: 0, spawns: 0 };
-    ok(simFire(S, aff, ch, 0).ok && S.aeth === 0 && S.spawns === 1, `${aff} ch=${ch} exact balance`);
-    S = { aeth: need - 0.01, shotCd: 0, spawns: 0 };
-    const r = simFire(S, aff, ch, 0);
-    ok(!r.ok && !r.spawned && Math.abs(S.aeth - (need - 0.01)) < 1e-9, `${aff} ch=${ch} insufficient`);
-    S = { aeth: 100, shotCd: 0.05, spawns: 0 };
-    ok(!simFire(S, aff, ch, 0).ok && S.aeth === 100, `${aff} ch=${ch} cooldown blocks`);
-  }
-}
-
-console.log('--- drone independence ---');
-{
-  const S = { aeth: 50, shotCd: 0, spawns: 0 };
-  ok(simFire(S, 'IGNIS', true, 1).ok && S.aeth === 50 && S.spawns === 1, 'drone does not consume player AETHER');
-}
-
-console.log('--- projectile pool exhaustion ---');
-{
-  const MAX = 48;
-  const pool = Array.from({ length: MAX }, () => ({ alive: 1 }));
-  const acquire = () => {
-    for (const p of pool) if (!p.alive) { p.alive = 1; return p; }
-    return null;
+function buildSandbox() {
+  const I = () => { const m = new Float32Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; };
+  const mul = (a, b) => {
+    const o = new Float32Array(16);
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+      let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k];
+      o[i * 4 + j] = s;
+    }
+    return o;
   };
-  ok(acquire() === null, 'full pool returns null (no overflow spawn)');
-  pool[0].alive = 0;
-  ok(!!acquire() && pool.filter(p => p.alive).length === MAX, 'freed slot reusable');
+  const sandbox = {
+    Math, Float32Array, Array, Object, console,
+    OR: col(1, 0.4, 0.1), TQ: col(0.2, 0.9, 0.9), ST: col(0.5, 0.5, 0.5),
+    WB: col(0.2, 0.4, 1), DK2: col(0.15, 0.15, 0.2), GD: col(1, 0.85, 0.3),
+    DK: col(0.1, 0.1, 0.12), MB: col(0.3, 0.5, 0.8),
+    I, I4: I(), mul,
+    T: (x, y, z) => { const m = I(); m[12] = x; m[13] = y; m[14] = z; return m; },
+    Sc: (x, y, z) => { const m = I(); m[0] = x; m[5] = y; m[10] = z; return m; },
+    RX: (a) => { const m = I(), c = Math.cos(a), s = Math.sin(a); m[5] = c; m[6] = s; m[9] = -s; m[10] = c; return m; },
+    RY: (a) => { const m = I(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[2] = -s; m[8] = s; m[10] = c; return m; },
+    RZ: (a) => { const m = I(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[1] = s; m[4] = -s; m[5] = c; return m; },
+    xf: null,
+    D: { aeth: 100, shotCd: 0, dmgFlash: 0, glideGrace: 0, yaw: 0 },
+    P: { x: 0, y: 10, z: 0 },
+    st: 'play', tm: 0,
+    gH: () => -1e9,
+    emit: () => { emits.n++; },
+    nz: () => {}, tone: () => {}, toast: () => {}, chime: () => {},
+    cl: (v, a, b) => Math.max(a, Math.min(b, v)),
+    hitMark: (x, y, z) => { marks.push({ x, y, z }); },
+    killFeed: (msg) => { feeds.push(msg); },
+    DRONES: [],
+    PROJ: [],
+    DEBRIS: [],
+    PARTS: null, playerAnat: null, PEN: null,
+  };
+  sandbox.xf = (M, x, y, z, rx, ry, rz) =>
+    sandbox.mul(M, sandbox.mul(sandbox.T(x, y, z), sandbox.mul(sandbox.RY(ry), sandbox.mul(sandbox.RX(rx), sandbox.RZ(rz)))));
+  return sandbox;
 }
 
-console.log('--- anatomy hit/miss/sever ---');
+function loadProduction(sandbox) {
+  let s35 = readFileSync(join(root, 's_35.txt'), 'utf8');
+  let s36 = readFileSync(join(root, 's_36.txt'), 'utf8');
+  let s37 = readFileSync(join(root, 's_37.txt'), 'utf8');
+  s37 = s37.replace(/seedDrones\(\);/, '/* seed disabled in tests */');
+  s37 = s37.replace(/function hitMark[\s\S]*?function killFeed[\s\S]*?function combatHud/,
+    'function combatHud');
+  s37 = s37.replace(/const MAX_MARK=24[\s\S]*?function killFeed\(msg\)\{[\s\S]*?\n  const f=FEEDS\[0\];f\.alive=1;f\.msg=msg;f\.t=3\.2\}\n/, '');
+  const ctx = vm.createContext(sandbox);
+  const boot = s36 + '\n' + s35 + '\n' + s37 + `
+this.AFF=AFF;this.AFFL=AFFL;this.AFF_CHARGE_COST=AFF_CHARGE_COST;
+this.shotCost=shotCost;this.fireProj=fireProj;this.poolProj=poolProj;this.impactProj=impactProj;
+this.PROJ=PROJ;this.MAX_PROJ=MAX_PROJ;
+this.PARTS=PARTS;this.makeAnatomy=makeAnatomy;this.playerAnat=playerAnat;
+this.pickPartAt=pickPartAt;this.applyDamage=applyDamage;this.detachPart=detachPart;
+this.hitEntity=hitEntity;this.hitPlayer=hitPlayer;
+this._mulInto=_mulInto;this.DRONES=DRONES;
+`;
+  vm.runInContext(boot, ctx, { timeout: 5000 });
+  return ctx;
+}
+
+marks.length = 0; feeds.length = 0; emits.n = 0;
+const sb = buildSandbox();
+const ctx = loadProduction(sb);
+
+console.log('--- production shotCost / fireProj AETHER ---');
+for (const aff of ctx.AFFL) {
+  ok(ctx.shotCost(aff, false) === ctx.AFF[aff].cost, `prod shotCost ${aff} uncharged`);
+  ok(Math.abs(ctx.shotCost(aff, true) - ctx.AFF[aff].cost * 2.2) < 1e-9, `prod shotCost ${aff} charged`);
+  ctx.D.aeth = ctx.shotCost(aff, false); ctx.D.shotCd = 0;
+  const p1 = ctx.fireProj(0, 0, 0, 0, 0, 1, aff, false, 0);
+  ok(!!p1 && p1.alive === 1 && ctx.D.aeth === 0, `prod fire ${aff} exact uncharged`);
+  ctx.D.aeth = ctx.shotCost(aff, true) - 0.01; ctx.D.shotCd = 0;
+  const p2 = ctx.fireProj(0, 0, 0, 0, 0, 1, aff, true, 0);
+  ok(p2 === null && ctx.D.aeth === ctx.shotCost(aff, true) - 0.01, `prod fire ${aff} insufficient charged rejects`);
+  ctx.D.aeth = 100; ctx.D.shotCd = 0.2;
+  const p3 = ctx.fireProj(0, 0, 0, 0, 0, 1, aff, false, 0);
+  ok(p3 === null && ctx.D.aeth === 100, `prod fire ${aff} cooldown rejects`);
+}
+
+console.log('--- drone independence (production fireProj owner=1) ---');
 {
-  const anat = { mask: 0x1FF, hp: new Float32Array([40, 40, 18, 18, 28, 32, 22, 22, 55]) };
-  const mask0 = anat.mask;
-  const miss = -1;
-  ok(miss < 0, 'miss pid is -1');
-  ok(anat.mask === mask0 && anat.hp[0] === 40, 'miss leaves anatomy unchanged');
-  anat.hp[0] = 5;
-  anat.hp[0] -= 10;
-  if (anat.hp[0] <= 0) { anat.mask &= ~1; anat.hp[0] = 0; }
-  ok(!(anat.mask & 1) && anat.hp[0] === 0, 'wingL severed when HP exhausted');
-  ok(!!(anat.mask & 2), 'wingR still present after wingL sever');
+  ctx.D.aeth = 40; ctx.D.shotCd = 0;
+  const d = ctx.fireProj(1, 2, 3, 0, 0, 1, 'TERRA', true, 1);
+  ok(!!d && ctx.D.aeth === 40, 'drone proj does not consume player AETHER');
 }
 
-console.log('--- source gates present ---');
+console.log('--- projectile pool exhaustion (production poolProj) ---');
+{
+  ctx.D.aeth = 1e9; ctx.D.shotCd = 0;
+  for (let i = 0; i < 60; i++) {
+    ctx.D.shotCd = 0;
+    ctx.fireProj(0, 0, 0, 0, 0, 1, 'AERIS', false, 1);
+  }
+  ok(ctx.PROJ.length <= 48, `pool size capped (${ctx.PROJ.length})`);
+  for (const p of ctx.PROJ) p.alive = 1;
+  const full = ctx.fireProj(0, 0, 0, 0, 0, 1, 'AERIS', false, 1);
+  ok(full === null, 'full pool returns null');
+  ctx.PROJ[0].alive = 0;
+  const reused = ctx.fireProj(0, 0, 0, 0, 0, 1, 'AERIS', false, 1);
+  ok(!!reused && reused === ctx.PROJ[0], 'reuses freed pool slot');
+}
+
+console.log('--- pickPartAt / applyDamage / hitEntity (production) ---');
+{
+  marks.length = 0; feeds.length = 0;
+  const ent = { x: 0, y: 0, z: 0, yaw: 0, anat: ctx.makeAnatomy(), rad: 2.4, alive: 1 };
+  const missPid = ctx.pickPartAt(ent, 100, 100, 100);
+  ok(missPid < 0, 'pickPartAt far point is miss');
+  const maskBefore = ent.anat.mask;
+  ctx.hitEntity(ent, { x: 100, y: 100, z: 100, dmg: 50, vx: 0, vy: 0, vz: 0 });
+  ok(marks.length === 0 && feeds.length === 0 && ent.anat.mask === maskBefore, 'hitEntity miss: no mark/feed/damage');
+  const hitP = { x: 0, y: 1.1, z: 1.0, dmg: 30, vx: 1, vy: 0, vz: 0 };
+  const pid = ctx.pickPartAt(ent, hitP.x, hitP.y, hitP.z);
+  ok(pid >= 0, `pickPartAt core region hits part ${pid}`);
+  marks.length = 0;
+  ctx.hitEntity(ent, hitP);
+  ok(marks.length === 1, 'successful hitEntity creates exactly one mark');
+  ok(ent.anat.hp[pid] < ctx.PARTS[pid].hp, 'applyDamage reduced HP via hitEntity');
+  ent.anat = ctx.makeAnatomy();
+  const wingHit = { x: -1.5, y: 0.7, z: 0.9, dmg: 999, vx: 2, vy: 1, vz: 0 };
+  const wpid = ctx.pickPartAt(ent, wingHit.x, wingHit.y, wingHit.z);
+  ok(wpid === 0 || (wpid >= 0 && ctx.PARTS[wpid].slot === 'wing'), `wing region maps to wing (pid=${wpid})`);
+  marks.length = 0; feeds.length = 0;
+  if (wpid >= 0) {
+    ctx.hitEntity(ent, wingHit);
+    ok(!(ent.anat.mask & ctx.PARTS[wpid].bit), 'part severed after lethal hit');
+    ok(marks.length === 1, 'sever hit still single marker');
+  }
+}
+
+console.log('--- impactProj does not create hit markers ---');
+{
+  marks.length = 0; emits.n = 0;
+  const p = { alive: 1, charged: 0, x: 1, y: 2, z: 3, r: 0.3, col: ctx.OR, owner: 0 };
+  ctx.impactProj(p);
+  ok(p.alive === 0, 'impactProj clears alive');
+  ok(marks.length === 0, 'impactProj does not hitMark');
+  ok(emits.n > 0, 'impactProj still emits particles');
+}
+
+console.log('--- production matrix _mulInto / _cMul vs mul ---');
+{
+  const mulInto = ctx._mulInto;
+  ok(typeof mulInto === 'function', '_mulInto exported from production s_37');
+  const A = ctx.I(); A[12] = 2; A[13] = 3; A[14] = 4;
+  const B = ctx.RY(0.7);
+  const C = ctx.Sc(2, 3, 4);
+  const rMul = ctx.mul(A, ctx.mul(B, C));
+  const t1 = ctx.I(), t2 = ctx.I();
+  mulInto(t1, B, C);
+  mulInto(t2, A, t1);
+  let match = true;
+  for (let i = 0; i < 16; i++) if (Math.abs(rMul[i] - t2[i]) > 1e-9) match = false;
+  ok(match, '_mulInto composition matches mul(A,mul(B,C))');
+  const pt = (M, x, y, z) => {
+    const X = M[0]*x + M[4]*y + M[8]*z + M[12];
+    const Y = M[1]*x + M[5]*y + M[9]*z + M[13];
+    const Z = M[2]*x + M[6]*y + M[10]*z + M[14];
+    return [X, Y, Z];
+  };
+  const T = ctx.T(1, 2, 3);
+  const pT = pt(T, 0, 0, 0);
+  ok(Math.abs(pT[0]-1)<1e-9 && Math.abs(pT[1]-2)<1e-9 && Math.abs(pT[2]-3)<1e-9, 'T translates origin');
+  const R = ctx.RY(Math.PI / 2);
+  const pR = pt(R, 1, 0, 0);
+  ok(Math.abs(pR[0])<1e-9 && Math.abs(pR[2]+1)<1e-9, 'RY(pi/2) maps +X toward -Z');
+  const S = ctx.Sc(2, 2, 2);
+  const pS = pt(S, 1, 1, 1);
+  ok(Math.abs(pS[0]-2)<1e-9, 'Sc scales point');
+  const s37 = readFileSync(join(root, 's_37.txt'), 'utf8');
+  const calls = [...s37.matchAll(/_mulInto\(([^)]+)\)/g)].map(m => m[1].split(',').map(s => s.trim()));
+  let anyAlias = false;
+  for (const args of calls) {
+    if (args.length >= 3 && (args[0] === args[1] || args[0] === args[2])) anyAlias = true;
+  }
+  ok(!anyAlias, 'no _mulInto call site aliases out with inputs');
+  const s38 = readFileSync(join(root, 's_38.txt'), 'utf8');
+  const cCalls = [...s38.matchAll(/_cMul\(([^)]+)\)/g)].map(m => m[1].split(',').map(s => s.trim()));
+  let cAlias = false;
+  for (const args of cCalls) {
+    if (args.length >= 3 && (args[0] === args[1] || args[0] === args[2])) cAlias = true;
+  }
+  ok(!cAlias, 'no _cMul call site aliases out with inputs');
+  ok(s38.includes('a[k*4+j]*b[i*4+k]'), '_cMul uses same index convention as mul');
+}
+
+console.log('--- control binding independence (source contract) ---');
 {
   const s35 = readFileSync(join(root, 's_35.txt'), 'utf8');
-  const s37 = readFileSync(join(root, 's_37.txt'), 'utf8');
   const s38 = readFileSync(join(root, 's_38.txt'), 'utf8');
-  ok(s35.includes('function shotCost'), 'shotCost in s_35');
-  ok(!s35.includes('D.aeth>=6'), 'no hardcoded aeth>=6');
-  ok(s35.includes('AFF_CHARGE_COST'), 'AFF_CHARGE_COST present');
-  const he = s37.indexOf('function hitEntity');
-  const slice = s37.slice(he, he + 350);
-  ok(slice.indexOf('pickPartAt') < slice.indexOf('hitMark'), 'hitMark after pickPartAt in hitEntity');
-  ok(slice.indexOf('if(pid<0)return') < slice.indexOf('hitMark'), 'miss returns before hitMark');
-  ok(s38.includes('v0.4.3-combat'), 'console version 0.4.3-combat');
-  ok(s38.includes('_cMul'), 'dragon core uses scratch mul');
-  const man = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'));
-  ok(man.version === '0.4.3-combat', 'manifest version 0.4.3-combat');
-  ok(man.fragments.length === 39, '39 fragments');
-  for (const f of man.fragments) ok(existsSync(join(root, f)), `exists ${f}`);
+  ok(s35.includes('K.KeyC||K.Mouse0||tb.Shot'), 'SHOT bound to C/LMB/tb.Shot');
+  ok(!s35.includes('KeyQ') && !s35.includes('button===2'), 'SHOT path does not use Q/RMB');
+  ok(s38.includes("e.code==='KeyX'"), 'X cycles affinity');
+  ok(s38.includes('curAff=(curAff+1)%AFFL.length'), 'affinity cycles full AFFL');
 }
 
-console.log('--- matrix mul convention ---');
-{
-  const I = () => { const m = new Float32Array(16); m[0]=m[5]=m[10]=m[15]=1; return m; };
-  const mul = (a,b) => { const o=new Float32Array(16); for(let i=0;i<4;i++)for(let j=0;j<4;j++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+j]*b[i*4+k];o[i*4+j]=s} return o; };
-  const mulInto = (o,a,b) => { for(let i=0;i<4;i++)for(let j=0;j<4;j++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+j]*b[i*4+k];o[i*4+j]=s} return o; };
-  const A = I(); A[12]=3; A[13]=4; A[14]=5;
-  const B = I(); const c=Math.cos(0.5), s=Math.sin(0.5); B[0]=c;B[2]=-s;B[8]=s;B[10]=c;
-  const r1 = mul(A,B);
-  const r2 = I(); mulInto(r2,A,B);
-  let match=true; for(let i=0;i<16;i++) if(Math.abs(r1[i]-r2[i])>1e-9) match=false;
-  ok(match, '_mulInto matches mul indexing');
-  ok(true, 'call sites use distinct out vs inputs (audited)');
-}
-
-console.log(fails ? `\n${fails} FAILURES` : '\nALL TESTS PASSED');
+console.log(fails ? `\n${fails} FAILURES` : '\nALL PRODUCTION-LINKED TESTS PASSED');
 process.exit(fails ? 1 : 0);
