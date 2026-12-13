@@ -14,7 +14,7 @@ const ok = (c, m) => { if (!c) { console.log('FAIL', m); fails++; } else { conso
 function loadPhase3Core() {
   const s2 = readFileSync(join(root, 's_2.txt'), 'utf8');
   const s7 = readFileSync(join(root, 's_7.txt'), 'utf8');
-  const s39 = readFileSync(join(root, 's_39.txt'), 'utf8');
+  const s39 = readFileSync(join(root, 's_39.txt'), 'utf8').replace(/<\/script>[\s\S]*$/, '');
   const aff = `const AFF={IGNIS:{name:'IGNIS'},AERIS:{name:'AERIS'},TERRA:{name:'TERRA'},PELAGIA:{name:'PELAGIA'},UMBRA:{name:'UMBRA'},LUX:{name:'LUX'}};const AFFL=['IGNIS','AERIS','TERRA','PELAGIA','UMBRA','LUX'];let curAff=0;`;
   const palStart = s7.indexOf('const TQ=');
   const pal = s7.slice(palStart, s7.indexOf('const isl='));
@@ -43,10 +43,10 @@ function loadPhase3Core() {
   const ctx = vm.createContext(sandbox);
   vm.runInContext('var IO=[];', ctx);
   vm.runInContext(gBlock + '\nthis.G=G;this.SK=SK;', ctx);
-  vm.runInContext(`function save(){try{G.p=[P.x,P.y,P.z];G.yaw=D.yaw;G.v=3;G.xp=G.xp|0;G.level=G.level|0;G.unlocked=G.unlocked||{};G.skin=G.skin||{color:'ember',pattern:'none',fx:'none'};localStorage.setItem(SK,JSON.stringify(G))}catch(e){}}`, ctx);
+  vm.runInContext(`function save(){try{G.p=[P.x,P.y,P.z];G.yaw=D.yaw;G.v=3;G.xp=G.xp|0;G.level=G.level|0;G.unlocked=G.unlocked||{};G.skin=G.skin||{color:'ember',pattern:'none',fx:'none'};G.xpAwarded=G.xpAwarded||{};localStorage.setItem(SK,JSON.stringify(G))}catch(e){}}`, ctx);
   vm.runInContext(pal, ctx);
   vm.runInContext(aff, ctx);
-  vm.runInContext(s39 + '\nthis.G=G;this.grantXP=grantXP;this.tryUnlocks=tryUnlocks;this.isUnlocked=isUnlocked;this.equipColor=equipColor;this.equipPattern=equipPattern;this.equipFx=equipFx;this.applySkin=applySkin;this.unlockedAffs=unlockedAffs;this.levelFromXp=levelFromXp;this.skinB=skinB;this.skinB2=skinB2;this.skinA=skinA;this.save=save;this.XP_THRESH=XP_THRESH;', ctx);
+  vm.runInContext(s39 + '\nthis.G=G;this.grantXP=grantXP;this.grantXPOnce=grantXPOnce;this.tryUnlocks=tryUnlocks;this.isUnlocked=isUnlocked;this.equipColor=equipColor;this.equipPattern=equipPattern;this.equipFx=equipFx;this.applySkin=applySkin;this.unlockedAffs=unlockedAffs;this.levelFromXp=levelFromXp;this.skinB=skinB;this.skinB2=skinB2;this.skinA=skinA;this.save=save;this.XP_THRESH=XP_THRESH;', ctx);
   return ctx;
 }
 
@@ -152,6 +152,28 @@ console.log('--- affinity gate ---');
   ok(list.length >= 1, 'at least one affinity');
   ctx.G.level = 6; ctx.tryUnlocks();
   ok(ctx.unlockedAffs().length >= 4, 'higher level unlocks more affinities');
+}
+
+console.log('--- anti-farm + flight unlock ---');
+{
+  const ctx = loadPhase3Core();
+  ok(typeof ctx.grantXPOnce === 'function', 'grantXPOnce defined');
+  const first = ctx.grantXPOnce('tree_t0', 25, 'tree');
+  ok(first && ctx.G.xp === 25, 'first award grants XP');
+  const second = ctx.grantXPOnce('tree_t0', 25, 'tree');
+  ok(!second && ctx.G.xp === 25, 'repeat award blocked');
+  ok(ctx.G.xpAwarded && ctx.G.xpAwarded.tree_t0, 'xpAwarded tracked');
+  ctx.save();
+  const o = JSON.parse(ctx.localStorage.getItem(ctx.SK));
+  ok(o.xpAwarded && o.xpAwarded.tree_t0, 'xpAwarded survives save');
+  ok(ctx.isUnlocked('flight_flip'), 'flight_flip starter unlock');
+  ok(!ctx.isUnlocked('flight_quickflip'), 'quickflip locked at L0');
+  ok(!ctx.equipPattern('stripe'), 'stripe locked at L0');
+  ctx.G.level = 5; ctx.G.xp = 1000; ctx.tryUnlocks();
+  ok(ctx.isUnlocked('flight_quickflip'), 'quickflip unlocks at L5');
+  ok(ctx.isUnlocked('pat_stripe'), 'stripe unlocks by L5');
+  ok(ctx.equipPattern('stripe'), 'stripe equips when unlocked');
+  ok(ctx.G.skin.pattern === 'stripe', 'pattern on G');
 }
 
 console.log(`\n${passes} passed, ${fails} failed`);
