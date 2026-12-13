@@ -33,6 +33,13 @@ const UNLOCK_DEFS=[
 function levelFromXp(xp){let lv=0;for(let i=1;i<XP_THRESH.length;i++){if(xp>=XP_THRESH[i])lv=i;else break}return lv}
 function xpToNext(xp){const lv=levelFromXp(xp);if(lv>=XP_THRESH.length-1)return 0;return XP_THRESH[lv+1]-xp}
 function isUnlocked(id){return !!(G.unlocked&&G.unlocked[id])}
+function grantXPOnce(id, amount, reason){
+  G.xpAwarded=G.xpAwarded||{};
+  if(G.xpAwarded[id])return false;
+  G.xpAwarded[id]=1;
+  grantXP(amount, reason);
+  return true;
+}
 function grantXP(amount,reason){
   amount=Math.max(0,amount|0);if(!amount)return;
   G.xp=(G.xp|0)+amount;
@@ -66,8 +73,17 @@ function applySkin(){
   const sk=G.skin||{color:'ember',pattern:'none',fx:'none'};
   const col=SKIN_COLORS[sk.color]||SKIN_COLORS.ember;
   for(let i=0;i<3;i++){skinB[i]=col.b[i];skinB2[i]=col.b2[i];skinA[i]=col.a[i]}
-  if(sk.pattern==='stripe'){skinB2[0]=Math.min(1,skinB2[0]+.08);skinB2[1]=Math.min(1,skinB2[1]+.05)}
-  if(sk.pattern==='banded'){skinB[0]=Math.min(1,skinB[0]+.06);skinA[1]=Math.min(1,skinA[1]+.08)}
+  D.skinPat=sk.pattern||'none';
+  if(sk.pattern==='stripe'){
+    skinB2[0]=Math.min(1,col.b2[0]*0.55+col.a[0]*0.45);
+    skinB2[1]=Math.min(1,col.b2[1]*0.55+col.a[1]*0.45);
+    skinB2[2]=Math.min(1,col.b2[2]*0.55+col.a[2]*0.45);
+    skinB[0]=col.b[0]*0.75;skinB[1]=col.b[1]*0.75;skinB[2]=col.b[2]*0.75;
+  }
+  if(sk.pattern==='banded'){
+    skinB[0]=Math.min(1,col.b[0]+0.12);skinB[1]=Math.min(1,col.b[1]+0.08);skinB[2]=Math.min(1,col.b[2]+0.04);
+    skinA[0]=Math.min(1,col.a[0]*0.7+0.25);skinA[1]=Math.min(1,col.a[1]*0.85);skinA[2]=Math.min(1,col.a[2]*0.7);
+  }
   D.skinFx=sk.fx||'none';
 }
 function unlockedAffs(){
@@ -83,7 +99,7 @@ function cycleAff(dir){
 function ensureProgUI(){
   if($('prog'))return;
   const d=document.createElement('div');d.id='prog';d.className='hide';
-  d.style.cssText='position:fixed;inset:8% 6%;background:rgba(8,12,20,.94);border:1px solid #5ff3e0;border-radius:10px;padding:14px;overflow:auto;z-index:30;color:#dff;font:13px Cinzel,serif;text-align:left';
+  d.style.cssText='display:none;position:fixed;inset:8% 6%;background:rgba(8,12,20,.94);border:1px solid #5ff3e0;border-radius:10px;padding:14px;overflow:auto;z-index:30;color:#dff;font:13px Cinzel,serif;text-align:left';
   d.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><strong style="color:#ffc857;letter-spacing:.12em">PROGRESSION</strong><button type="button" id="progClose">CLOSE</button></div><div id="progBody" style="margin-top:10px"></div>';
   document.body.appendChild(d);
   $('progClose').onclick=()=>closeProg();
@@ -120,7 +136,9 @@ function renderProgUI(){
   body.querySelectorAll('[data-eq-pat]').forEach(b=>b.onclick=()=>{equipPattern(b.getAttribute('data-eq-pat'));renderProgUI()});
   body.querySelectorAll('[data-eq-fx]').forEach(b=>b.onclick=()=>{equipFx(b.getAttribute('data-eq-fx'));renderProgUI()});
 }
-function openProg(){ensureProgUI();renderProgUI();$('prog').classList.remove('hide');if($('ui'))$('ui').classList.add('hide')}
-function closeProg(){if($('prog'))$('prog').classList.add('hide');if(st==='title'||st==='pause'){if($('ui'))$('ui').classList.remove('hide')}}
+function openProg(){ensureProgUI();renderProgUI();const p=$('prog');if(p){p.classList.remove('hide');p.style.display='block'}if($('ui'))$('ui').classList.add('hide')}
+function closeProg(){const p=$('prog');if(p){p.classList.add('hide');p.style.display='none'}if(st==='title'||st==='pause'){if($('ui'))$('ui').classList.remove('hide')}}
 /* boot skin + starter unlocks */
 tryUnlocks();applySkin();
+if(typeof $==='function'&&$('progBtn'))$('progBtn').onclick=()=>openProg();
+</script></body></html>
