@@ -3,14 +3,8 @@
     if(on)ringD(mul(T(o.x,o.y+1,o.z),RY(tm)),4,10,1.2,TQ,.8)}
   for(const o of barriers){if(o.state>=1)continue;bx(I4,o.x,o.y+2,o.z,3,4,1.2,ST,0,1);bx(I4,o.x,o.y+4.5,o.z,3.5,1,1.5,RK,0,1)}
 }
-/* ---------- state ---------- */
-const P={x:0,y:3.2,z:0},D={yaw:0,pitch:0,roll:0,sp:0,vs:0,mode:'GROUNDED',aeth:100,ph:0,amp:.15,fold:0,core:.2,surge:0,cd:0,flap:0,boost:0,yr:0,tk:0,tkt:0,rec:0,air:0,fireE:100,fireH:0,fireI:0,fireCd:0,fireOn:0,headAim:0,mouth:0};
-const K={},ms={x:0,y:0},tj={x:0,y:0},tb={F:0,B:0,Fire:0},C={x:0,y:8,z:-18,roll:0,fov:60};
-let st='title',aw=0,tm=0,dbg=0,fps=60,lk=[0,0,0],lastCol=0,tgtD=0;const trail=[],toasts=[];
-const toast=(a,b='',c='#5ff3e0')=>toasts.push({a,b,c,t:4.5});
-const tgt=()=>{for(let i=0;i<3;i++)if(!G.g[i])return GP[i];return G.r<6?RG[G.r].p:null};
-const allG=()=>G.g[0]&&G.g[1]&&G.g[2];
-if(G.p&&isFinite(G.p[0])){P.x=G.p[0];P.y=G.p[1];P.z=G.p[2];D.yaw=G.yaw||0;D.mode='GLIDE';D.sp=26;D.air=1}
-/* ---------- audio ---------- */
-let AC,mg,wg,wf,cg,co,NB;
-function aud(){if(AC)return;try{AC=new(window.AudioConte
+/* ---------- particles + fire breath state ---------- */
+const PART=[];
+function poolPart(){for(const p of PART)if(!p.alive)return p;if(PART.length<180){const p={alive:0};PART.push(p);return p}return null}
+function emit(x,y,z,vx,vy,vz,life,sz,col,kind){const p=poolPart();if(!p)return;p.alive=1;p.x=x;p.y=y;p.z=z;p.vx=vx;p.vy=vy;p.vz=vz;p.life=life;p.t=life;p.sz=sz;p.col=col;p.kind=kind||0}
+const P={x:0,y:3.2,z:0},D={yaw:0,pitch:0,roll:0,sp:0,vs:0,mode:'GROUNDED',aeth:100,ph:0,amp:.15,fold:0,core:.2,surge:0,cd:0,flap:0,boost:0,yr:0,tk:0,tkt:0,rec:0,air:0,fireE:100,fireH:0,fireI:0,fireCd:0,fireOn:0,headAim:0,mouth:0,flip:0,flipT:0,flipCd:0,flipSp:0};
