@@ -34,7 +34,8 @@ function projUpdate(dt){
     if(p.owner===0){for(let j=0;j<DRONES.length;j++){const dr=DRONES[j];if(!dr.alive)continue;const d=Math.hypot(p.x-dr.x,p.y-dr.y,p.z-dr.z);if(d<dr.rad+p.r){hitEntity(dr,p);impactProj(p);break}}}
   }}
 function impactProj(p){p.alive=0;const n=p.charged?14:7;for(let i=0;i<n;i++)emit(p.x,p.y,p.z,(Math.random()-.5)*10,2+Math.random()*6,(Math.random()-.5)*10,.5+Math.random()*.6,p.r*(.4+Math.random()*.5),p.col,1);
-  nz(.2,p.charged?120:200,.18,p.charged?-100:-40);if(p.owner===0)hitMark(p.x,p.y,p.z)}
+  nz(.2,p.charged?120:200,.18,p.charged?-100:-40)
+  /* anatomy hit markers only from hitEntity/hitPlayer after pickPartAt success */}
 function drawProjs(){for(let i=0;i<PROJ.length;i++){const p=PROJ[i];if(!p.alive)continue;const s=p.r*(.7+.3*(p.t/p.life));bx(I4,p.x,p.y,p.z,s,s,s,p.col,p.g);if(p.charged)bx(I4,p.x,p.y,p.z,s*1.6,s*1.6,s*1.6,p.col,.25)}}
 let shotHold=0,shotWas=0,shotCh=0;D.shotCd=0;
 function shotInput(dt){
