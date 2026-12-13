@@ -2,11 +2,25 @@
   D.sp=Math.max(0,D.sp+(D.flap?9:-5)*dt);D.vs=0;D.air=0;D.tk+=(0-D.tk)*Math.min(1,dt*4);
   if(D.sp>16&&D.flap){D.mode='TAKEOFF';D.vs=8;D.pitch=.2;D.tkt=2.2;toast('Takeoff','climb with S, hold SPACE')}}
  else{D.air=1;D.tk+=(1-D.tk)*Math.min(1,dt*2);
-  const stall=D.sp<13.5&&D.tkt<=0,ct=stall?.35:1;
-  D.roll+=(ax*.95*ct-D.roll)*(1-Math.exp(-2.5*dt));D.yr=-Math.sin(D.roll)*(9.8/Math.max(D.sp,14))*1.7*ct;D.yaw+=D.yr*dt;
-  D.pitch=cl(D.pitch+ay*1.1*ct*dt,-1.25,1.25);
-  if(stall)D.pitch+=(-.9-D.pitch)*Math.min(1,dt*.9);
-  const sp=Math.sin(D.pitch);acc=7*(1-D.sp/32)-9.8*sp*.95-.0035*D.sp*D.sp;
+  /* Phase 2 backflip: replaces stall snap with smooth 360° pitch rotation */
+  const nearStall=D.sp<13.5&&D.tkt<=0;
+  if(!D.flip&&nearStall&&ay>.55&&D.flipCd<=0)startFlip();
+  if(D.flip>0){
+    const dur=1.15;D.flipT+=dt;const u=Math.min(1,D.flipT/dur);
+    /* smooth complete backward rotation (positive pitch direction = nose up / back) */
+    const target=D.flipStart+Math.PI*2*u;
+    D.pitch=target;D.roll*=1-Math.min(1,dt*3);D.yr*=.5;
+    D.sp=Math.max(D.sp,D.flipSp*.85); /* preserve forward momentum */
+    if(u>=1){D.flip=0;D.flipT=0;D.pitch=((D.pitch+Math.PI)%(Math.PI*2))-Math.PI;D.flipCd=.8}
+    const sp=Math.sin(D.pitch);acc=5*(1-D.sp/32)-4*sp-.002*D.sp*D.sp;
+  }else{
+    const ct=nearStall?.55:1;
+    D.roll+=(ax*.95*ct-D.roll)*(1-Math.exp(-2.5*dt));D.yr=-Math.sin(D.roll)*(9.8/Math.max(D.sp,14))*1.7*ct;D.yaw+=D.yr*dt;
+    D.pitch=cl(D.pitch+ay*1.1*ct*dt,-1.25,1.25);
+    /* soft sink near stall without permanent interrupt — no orientation snap */
+    if(nearStall&&ay<=.15)D.pitch+=(-.35-D.pitch)*Math.min(1,dt*.45);
+    const sp=Math.sin(D.pitch);acc=7*(1-D.sp/32)-9.8*sp*.95-.0035*D.sp*D.sp;
+  }
   if(D.flap)acc+=3.5;
   if(sh){if(D.pitch<-.2)acc+=12;else if(D.aeth>0){acc+=26;D.aeth-=24*dt;D.boost=1}}
   if(D.surge>0){acc+=14;D.surge-=dt}
