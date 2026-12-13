@@ -20,6 +20,8 @@ jobs:
         run: node tests/combat_core.test.mjs
       - name: Phase 2 fire / flight / destruction
         run: node tests/phase2_fire_flight.test.mjs
+      - name: Phase 3 progression / customization
+        run: node tests/phase3_progression.test.mjs
       - name: Install Chrome
         run: |
           sudo apt-get update -qq

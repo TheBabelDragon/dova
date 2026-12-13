@@ -1,6 +1,6 @@
 {
   "name": "DOVA",
-  "version": "0.4.5-phase2.1",
+  "version": "0.5.0-phase3",
   "fragments": [
     "s_0.txt",
     "s_1.txt",
@@ -40,6 +40,7 @@
     "s_35.txt",
     "s_36.txt",
     "s_37.txt",
-    "s_38.txt"
+    "s_38.txt",
+    "s_39.txt"
   ]
 }

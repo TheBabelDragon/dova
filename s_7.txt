@@ -1,5 +1,8 @@
 */
 const TQ=[.2,.95,.85],GD=[1,.78,.3],OR=[1,.45,.2],DK=[.12,.12,.17],DK2=[.22,.22,.3],ST=[.42,.37,.47],RK=[.3,.24,.33],RK2=[.24,.19,.3],GR=[.3,.45,.32],WB=[.45,.85,1],MB=[.08,.38,.42];
+/* dragon skin (customizable; world palette stays fixed) */
+let skinB=DK.slice(),skinB2=DK2.slice(),skinA=GD.slice();
+
 const isl=[],trees=[],clouds=[],far=[],mts=[],R=rng(1337);
 const mk=(x,y,z,r,deco=1)=>{const i={x,y,z,r,top:y,th:r*1.1};isl.push(i);if(deco)for(let k=0;k<r/6;k++){const tx=i.x+(R()-.5)*r*1.4,tz=i.z+(R()-.5)*r*1.4;if(Math.abs(tx-i.x)+Math.abs(tz-i.z)<r*1.1&&Math.hypot(tx-x,tz-z)>16)trees.push([tx,y,tz,3+R()*4,R()])}return i};
 const ST0=mk(0,0,0,70),IA=mk(-300,60,420,75),IB=mk(380,-30,650,85),IC=mk(50,140,1050,70);

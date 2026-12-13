@@ -1,0 +1,144 @@
+/* ===== Phase 3: progression & customization ===== */
+const XP_THRESH=[0,100,250,450,700,1000,1400,1900,2500,3200,4000];
+const SKIN_COLORS={
+  ember:{name:'Ember',b:[.14,.1,.1],b2:[.28,.16,.12],a:[1,.55,.22]},
+  aurora:{name:'Aurora',b:[.08,.12,.18],b2:[.12,.28,.35],a:[.3,.95,.85]},
+  obsidian:{name:'Obsidian',b:[.06,.06,.08],b2:[.14,.14,.18],a:[.75,.75,.82]},
+  solar:{name:'Solar',b:[.18,.12,.05],b2:[.35,.25,.1],a:[1,.85,.3]},
+  umbral:{name:'Umbral',b:[.1,.06,.14],b2:[.2,.1,.28],a:[.7,.4,1]}
+};
+const SKIN_PATTERNS={none:{name:'Plain'},stripe:{name:'Ridge Stripes'},banded:{name:'Banded'}};
+const SKIN_FX={none:{name:'None'},trail:{name:'Aether Trail'},pulse:{name:'Core Pulse'}};
+const UNLOCK_DEFS=[
+  {id:'aff_ignis',type:'aff',key:'IGNIS',req:0,name:'Ignis'},
+  {id:'aff_aeris',type:'aff',key:'AERIS',req:1,name:'Aeris Affinity'},
+  {id:'aff_terra',type:'aff',key:'TERRA',req:2,name:'Terra Affinity'},
+  {id:'aff_pelagia',type:'aff',key:'PELAGIA',req:3,name:'Pelagia Affinity'},
+  {id:'aff_umbra',type:'aff',key:'UMBRA',req:5,name:'Umbra Affinity'},
+  {id:'aff_lux',type:'aff',key:'LUX',req:6,name:'Lux Affinity'},
+  {id:'color_ember',type:'color',key:'ember',req:0,name:'Ember Scales'},
+  {id:'color_aurora',type:'color',key:'aurora',req:1,name:'Aurora Scales'},
+  {id:'color_obsidian',type:'color',key:'obsidian',req:2,name:'Obsidian Scales'},
+  {id:'color_solar',type:'color',key:'solar',req:4,name:'Solar Scales'},
+  {id:'color_umbral',type:'color',key:'umbral',req:7,name:'Umbral Scales'},
+  {id:'pat_none',type:'pattern',key:'none',req:0,name:'Plain'},
+  {id:'pat_stripe',type:'pattern',key:'stripe',req:3,name:'Ridge Stripes'},
+  {id:'pat_banded',type:'pattern',key:'banded',req:5,name:'Banded Hide'},
+  {id:'fx_none',type:'fx',key:'none',req:0,name:'No Effect'},
+  {id:'fx_trail',type:'fx',key:'trail',req:4,name:'Aether Trail'},
+  {id:'fx_pulse',type:'fx',key:'pulse',req:6,name:'Core Pulse'},
+  {id:'flight_flip',type:'flight',key:'flip',req:0,name:'Backflip'},
+  {id:'flight_quickflip',type:'flight',key:'quickflip',req:5,name:'Quick Flip'}
+];
+function levelFromXp(xp){let lv=0;for(let i=1;i<XP_THRESH.length;i++){if(xp>=XP_THRESH[i])lv=i;else break}return lv}
+function xpToNext(xp){const lv=levelFromXp(xp);if(lv>=XP_THRESH.length-1)return 0;return XP_THRESH[lv+1]-xp}
+function isUnlocked(id){return !!(G.unlocked&&G.unlocked[id])}
+function grantXPOnce(id, amount, reason){
+  G.xpAwarded=G.xpAwarded||{};
+  if(G.xpAwarded[id])return false;
+  G.xpAwarded[id]=1;
+  grantXP(amount, reason);
+  return true;
+}
+function grantXP(amount,reason){
+  amount=Math.max(0,amount|0);if(!amount)return;
+  G.xp=(G.xp|0)+amount;
+  const prev=G.level|0;G.level=levelFromXp(G.xp);
+  tryUnlocks();
+  if(G.level>prev)toast('LEVEL '+G.level,'new power stirs','#ffc857');
+  else if(reason)toast('+'+amount+' XP',String(reason),'#5ff3e0');
+  save();
+}
+function tryUnlocks(){
+  let n=0;G.unlocked=G.unlocked||{};
+  for(const u of UNLOCK_DEFS){
+    if(G.unlocked[u.id])continue;
+    if((G.level|0)>=u.req){G.unlocked[u.id]=1;n++;toast('UNLOCKED',u.name,'#5ff3e0')}
+  }
+  return n;
+}
+function equipColor(key){
+  const id='color_'+key;if(!SKIN_COLORS[key]||!isUnlocked(id))return false;
+  G.skin=G.skin||{};G.skin.color=key;applySkin();save();toast('Scales',SKIN_COLORS[key].name,'#ffc857');return true;
+}
+function equipPattern(key){
+  const id=key==='none'?'pat_none':'pat_'+key;if(!SKIN_PATTERNS[key]||!isUnlocked(id))return false;
+  G.skin=G.skin||{};G.skin.pattern=key;applySkin();save();toast('Pattern',SKIN_PATTERNS[key].name,'#ffc857');return true;
+}
+function equipFx(key){
+  const id=key==='none'?'fx_none':'fx_'+key;if(!SKIN_FX[key]||!isUnlocked(id))return false;
+  G.skin=G.skin||{};G.skin.fx=key;applySkin();save();toast('Effect',SKIN_FX[key].name,'#ffc857');return true;
+}
+function applySkin(){
+  const sk=G.skin||{color:'ember',pattern:'none',fx:'none'};
+  const col=SKIN_COLORS[sk.color]||SKIN_COLORS.ember;
+  for(let i=0;i<3;i++){skinB[i]=col.b[i];skinB2[i]=col.b2[i];skinA[i]=col.a[i]}
+  D.skinPat=sk.pattern||'none';
+  if(sk.pattern==='stripe'){
+    skinB2[0]=Math.min(1,col.b2[0]*0.55+col.a[0]*0.45);
+    skinB2[1]=Math.min(1,col.b2[1]*0.55+col.a[1]*0.45);
+    skinB2[2]=Math.min(1,col.b2[2]*0.55+col.a[2]*0.45);
+    skinB[0]=col.b[0]*0.75;skinB[1]=col.b[1]*0.75;skinB[2]=col.b[2]*0.75;
+  }
+  if(sk.pattern==='banded'){
+    skinB[0]=Math.min(1,col.b[0]+0.12);skinB[1]=Math.min(1,col.b[1]+0.08);skinB[2]=Math.min(1,col.b[2]+0.04);
+    skinA[0]=Math.min(1,col.a[0]*0.7+0.25);skinA[1]=Math.min(1,col.a[1]*0.85);skinA[2]=Math.min(1,col.a[2]*0.7);
+  }
+  D.skinFx=sk.fx||'none';
+}
+function unlockedAffs(){
+  const out=[];
+  for(const a of AFFL){const id='aff_'+a.toLowerCase();if(isUnlocked(id)||a==='IGNIS')out.push(a)}
+  return out.length?out:['IGNIS'];
+}
+function cycleAff(dir){
+  const list=unlockedAffs();let i=list.indexOf(AFFL[curAff]);if(i<0)i=0;
+  i=(i+(dir||1)+list.length)%list.length;curAff=AFFL.indexOf(list[i]);if(curAff<0)curAff=0;
+  toast(AFF[AFFL[curAff]].name,'affinity','#5ff3e0');
+}
+function ensureProgUI(){
+  if($('prog'))return;
+  const d=document.createElement('div');d.id='prog';d.className='hide';
+  d.style.cssText='display:none;position:fixed;inset:8% 6%;background:rgba(8,12,20,.94);border:1px solid #5ff3e0;border-radius:10px;padding:14px;overflow:auto;z-index:30;color:#dff;font:13px Cinzel,serif;text-align:left;touch-action:pan-y;-webkit-overflow-scrolling:touch;';
+  d.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><strong style="color:#ffc857;letter-spacing:.12em">PROGRESSION</strong><button type="button" id="progClose">CLOSE</button></div><div id="progBody" style="margin-top:10px"></div>';
+  document.body.appendChild(d);
+  $('progClose').onclick=()=>closeProg();$('progClose').ontouchend=e=>{e.preventDefault();closeProg()};
+}
+function renderProgUI(){
+  ensureProgUI();tryUnlocks();applySkin();
+  const xp=G.xp|0,lv=G.level|0,need=xpToNext(xp);
+  const body=$('progBody');if(!body)return;
+  let h='<p style="margin:0 0 8px">Level <b style="color:#ffc857">'+lv+'</b> · XP '+xp+(need?(' · '+need+' to next'):' · MAX')+'</p>';
+  h+='<div style="height:8px;background:#123;border-radius:4px;overflow:hidden;margin-bottom:12px"><div style="height:100%;width:'+(need?Math.min(100,100*(xp-(XP_THRESH[lv]||0))/Math.max(1,(XP_THRESH[lv+1]||1)-(XP_THRESH[lv]||0))):100)+'%;background:linear-gradient(90deg,#ff9a3c,#ffc857)"></div></div>';
+  h+='<p style="color:#5ff3e0;margin:8px 0 4px">COLORS</p><div style="display:flex;flex-wrap:wrap;gap:6px">';
+  for(const [k,v] of Object.entries(SKIN_COLORS)){
+    const id='color_'+k,on=isUnlocked(id),eq=(G.skin&&G.skin.color)===k;
+    h+='<button type="button" data-eq-color="'+k+'" '+(on?'':'disabled')+' style="min-width:88px;opacity:'+(on?1:.4)+';outline:'+(eq?'2px solid #ffc857':'none')+'">'+v.name+(eq?' ✓':'')+(on?'':' 🔒')+'</button>';
+  }
+  h+='</div><p style="color:#5ff3e0;margin:12px 0 4px">PATTERNS</p><div style="display:flex;flex-wrap:wrap;gap:6px">';
+  for(const [k,v] of Object.entries(SKIN_PATTERNS)){
+    const id=k==='none'?'pat_none':'pat_'+k,on=isUnlocked(id),eq=(G.skin&&G.skin.pattern)===k;
+    h+='<button type="button" data-eq-pat="'+k+'" '+(on?'':'disabled')+' style="opacity:'+(on?1:.4)+';outline:'+(eq?'2px solid #ffc857':'none')+'">'+v.name+(eq?' ✓':'')+(on?'':' 🔒')+'</button>';
+  }
+  h+='</div><p style="color:#5ff3e0;margin:12px 0 4px">EFFECTS</p><div style="display:flex;flex-wrap:wrap;gap:6px">';
+  for(const [k,v] of Object.entries(SKIN_FX)){
+    const id=k==='none'?'fx_none':'fx_'+k,on=isUnlocked(id),eq=(G.skin&&G.skin.fx)===k;
+    h+='<button type="button" data-eq-fx="'+k+'" '+(on?'':'disabled')+' style="opacity:'+(on?1:.4)+';outline:'+(eq?'2px solid #ffc857':'none')+'">'+v.name+(eq?' ✓':'')+(on?'':' 🔒')+'</button>';
+  }
+  h+='</div><p style="color:#5ff3e0;margin:12px 0 4px">UNLOCKS</p><ul style="margin:0;padding-left:18px;line-height:1.5">';
+  for(const u of UNLOCK_DEFS){
+    const on=isUnlocked(u.id);
+    h+='<li style="opacity:'+(on?1:.55)+'">'+(on?'✓':'🔒')+' '+u.name+' <span style="color:#8ab">(Lv '+u.req+')</span></li>';
+  }
+  h+='</ul>';
+  body.innerHTML=h;
+  body.querySelectorAll('[data-eq-color]').forEach(b=>b.onclick=()=>{equipColor(b.getAttribute('data-eq-color'));renderProgUI()});
+  body.querySelectorAll('[data-eq-pat]').forEach(b=>b.onclick=()=>{equipPattern(b.getAttribute('data-eq-pat'));renderProgUI()});
+  body.querySelectorAll('[data-eq-fx]').forEach(b=>b.onclick=()=>{equipFx(b.getAttribute('data-eq-fx'));renderProgUI()});
+}
+function openProg(){ensureProgUI();renderProgUI();const p=$('prog');if(p){p.classList.remove('hide');p.style.display='block'}if($('ui'))$('ui').classList.add('hide')}
+function closeProg(){const p=$('prog');if(p){p.classList.add('hide');p.style.display='none'}if(st==='title'||st==='pause'){if($('ui'))$('ui').classList.remove('hide')}}
+/* boot skin + starter unlocks */
+tryUnlocks();applySkin();
+if(typeof $==='function'&&$('progBtn')){$('progBtn').onclick=()=>openProg();$('progBtn').ontouchend=e=>{e.preventDefault();openProg()}}
+</script></body></html>

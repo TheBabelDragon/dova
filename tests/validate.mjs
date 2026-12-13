@@ -34,6 +34,8 @@ if (missing.length === 0) {
   ok('brace balance', assembled.split('{').length === assembled.split('}').length);
   ok('phase2 larger shots', assembled.includes('PROJ_VIS_SCALE'));
   ok('phase2 backflip', assembled.includes('startFlip') && assembled.includes('BACKFLIP') || assembled.includes('FLIP'));
+  ok('phase3 progression', assembled.includes('grantXP') && assembled.includes('applySkin'));
+  ok('phase3 UI', assembled.includes('openProg') || assembled.includes('progBtn'));
 }
 
 const store = {};

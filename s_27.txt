@@ -1,4 +1,5 @@
-up[2]*e[2]),f[0]*e[0]+f[1]*e[1]+f[2]*e[2],1]);
+ const cr=Math.cos(C.roll),sr=Math.sin(C.roll),u2=[up[0]*cr+s[0]*sr,up[1]*cr+s[1]*sr,up[2]*cr+s[2]*sr];s=nrm(crs(f,u2));up=crs(s,f);
+ const V=new Float32Array([s[0],up[0],-f[0],0,s[1],up[1],-f[1],0,s[2],up[2],-f[2],0,-(s[0]*e[0]+s[1]*e[1]+s[2]*e[2]),-(up[0]*e[0]+up[1]*e[1]+up[2]*e[2]),f[0]*e[0]+f[1]*e[1]+f[2]*e[2],1]);
  const fv=C.fov*Math.PI/180,th=Math.tan(fv/2);
  gl.disable(gl.DEPTH_TEST);gl.useProgram(SG);gl.uniform3fv(su.F,f);gl.uniform3fv(su.R,s);gl.uniform3fv(su.U,up);gl.uniform2f(su.K,th*asp,th);gl.bindVertexArray(skyV);gl.drawArrays(gl.TRIANGLES,0,3);gl.enable(gl.DEPTH_TEST);
  gl.useProgram(PG);gl.uniformMatrix4fv(u.VP,false,mul(persp(fv,asp,.5,9000),V));gl.uniform3fv(u.cam,e);gl.uniform1f(u.fog,.00042);

@@ -14,7 +14,7 @@
     /* preserve forward speed — no floor boost above flipSp */
     D.sp=cl(D.sp+(D.flipSp-D.sp)*Math.min(1,dt*1.2),0,75);
     if(t01>=1){
-      D.flip=0;D.flipT=0;D.flipCd=1.0;
+      D.flip=0;D.flipT=0;D.flipCd=(typeof isUnlocked==='function'&&isUnlocked('flight_quickflip')?0.55:1.0);
       /* recover to controllable pitch band without snap-to-zero */
       let pr=D.pitch;while(pr>Math.PI)pr-=Math.PI*2;while(pr<-Math.PI)pr+=Math.PI*2;
       D.pitch=cl(pr,-1.25,1.25);D.vs=D.flipVs*0.5;

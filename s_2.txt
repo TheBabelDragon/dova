@@ -1,19 +1,27 @@
 <button id="go">AWAKEN</button>
 <label style="font-size:12px;letter-spacing:.12em">PIXEL SIZE <select id="q"><option value="170">Chunky</option><option value="250">Normal</option><option value="340">Fine</option></select></label>
-<button id="rst" style="font-size:11px;padding:6px 14px">RESET SAVE</button><p id="err" style="color:#f88"></p></div>
+<button id="progBtn" style="font-size:11px;padding:6px 14px">PROGRESS</button><button id="rst" style="font-size:11px;padding:6px 14px">RESET SAVE</button><p id="err" style="color:#f88"></p></div>
 <script>
 'use strict';
 const $=i=>document.getElementById(i),gc=$('gl'),hc=$('hud'),hx=hc.getContext('2d'),cl=(v,a,b)=>v<a?a:v>b?b:v,sm=x=>{x=cl(x,0,1);return x*x*(3-2*x)};
 const SK='dova.v2',SK1='dova.v1';
-let G={g:[0,0,0],r:0,p:null,yaw:0,q:250,v:2,forge:[0,0,0],burned:{},cracked:{},seals:{},fx:0};
+let G={g:[0,0,0],r:0,p:null,yaw:0,q:250,v:3,forge:[0,0,0],burned:{},cracked:{},seals:{},fx:0,xp:0,level:0,unlocked:{color_ember:1,flight_flip:1,aff_ignis:1},skin:{color:'ember',pattern:'none',fx:'none'},xpAwarded:{}};
 try{
   const raw=localStorage.getItem(SK)||localStorage.getItem(SK1)||'{}';
-  const o=JSON.parse(raw);
+  let o={};
+  try{o=JSON.parse(raw)||{}}catch(_e){o={}}
+  if(typeof o!=='object'||!o)o={};
   Object.assign(G,o);
-  if(!G.v){G.v=2;G.forge=G.forge||[0,0,0];G.burned=G.burned||{};G.cracked=G.cracked||{};G.seals=G.seals||{};G.fx=G.fx||0}
-}catch(e){}
+  if(!G.v||G.v<2){G.v=2;G.forge=G.forge||[0,0,0];G.burned=G.burned||{};G.cracked=G.cracked||{};G.seals=G.seals||{};G.fx=G.fx||0}
+  if(G.v<3){G.v=3;G.xp=G.xp|0;G.level=G.level|0;G.unlocked=G.unlocked||{};G.unlocked.color_ember=1;G.unlocked.flight_flip=1;G.unlocked.aff_ignis=1;G.skin=G.skin||{color:'ember',pattern:'none',fx:'none'};G.xpAwarded=G.xpAwarded||{}}
+  if(typeof G.xp!=='number'||G.xp<0||!isFinite(G.xp))G.xp=0;
+  if(typeof G.level!=='number'||G.level<0)G.level=0;
+  if(typeof G.unlocked!=='object'||!G.unlocked)G.unlocked={color_ember:1,flight_flip:1,aff_ignis:1};
+  if(typeof G.skin!=='object'||!G.skin)G.skin={color:'ember',pattern:'none',fx:'none'};if(typeof G.xpAwarded!=='object'||!G.xpAwarded)G.xpAwarded={};
+  G.unlocked.color_ember=1;G.unlocked.flight_flip=1;G.unlocked.aff_ignis=1;
+}catch(e){G.xp=0;G.level=0;G.unlocked={color_ember:1,flight_flip:1,aff_ignis:1};G.skin={color:'ember',pattern:'none',fx:'none'};G.v=3}
 const save=()=>{try{
-  G.p=[P.x,P.y,P.z];G.yaw=D.yaw;G.v=2;
+  G.p=[P.x,P.y,P.z];G.yaw=D.yaw;G.v=3;G.xp=G.xp|0;G.level=G.level|0;G.unlocked=G.unlocked||{};G.skin=G.skin||{color:'ember',pattern:'none',fx:'none'};G.xpAwarded=G.xpAwarded||{};
   // persist interactive states
   G.burned={};G.cracked={};G.seals={};
   for(const o of IO){if(o.type==='tree'&&o.state>=1)G.burned[o.id]=o.state;if(o.type==='crystal'&&o.state>=1)G.cracked[o.id]=o.state;if(o.type==='seal'&&o.state
