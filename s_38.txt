@@ -1,6 +1,86 @@
 /* ===== combat integration: anatomy-aware dragon, flight mods, hooks ===== */
 const WING_LENS=new Float32Array([5.2,6.2,5.8,4.6]);
-/* NOTE: full combat core retained from main; skins use skinB/skinB2/skinA; no HTML trailer */
-function combatDragonDraw(){/* use main combat path via existing hooks */} 
+/* combat dragon matrix scratch — distinct slots, no alias with inputs */
+const _cA=I(),_cB=I(),_cC=I(),_cD=I(),_cE=I();
+function _cSetI(m){m[0]=1;m[1]=0;m[2]=0;m[3]=0;m[4]=0;m[5]=1;m[6]=0;m[7]=0;m[8]=0;m[9]=0;m[10]=1;m[11]=0;m[12]=0;m[13]=0;m[14]=0;m[15]=1;return m}
+function _cSetT(m,x,y,z){_cSetI(m);m[12]=x;m[13]=y;m[14]=z;return m}
+function _cSetRY(m,a){_cSetI(m);const c=Math.cos(a),s=Math.sin(a);m[0]=c;m[2]=-s;m[8]=s;m[10]=c;return m}
+function _cSetRX(m,a){_cSetI(m);const c=Math.cos(a),s=Math.sin(a);m[5]=c;m[6]=s;m[9]=-s;m[10]=c;return m}
+function _cSetSc(m,x,y,z){_cSetI(m);m[0]=x;m[5]=y;m[10]=z;return m}
+function _cMul(o,a,b){for(let i=0;i<4;i++)for(let j=0;j<4;j++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+j]*b[i*4+k];o[i*4+j]=s}return o}
+const _sim=sim;
+sim=function(dt){
+  _sim(dt);
+  updatePenalties();
+  if(D.air){
+    if(PEN.lift<1&&D.vs>0){
+      D.vs+=-D.vs*(1-PEN.lift)*Math.min(1,dt*2.5);
+    }
+    if(PEN.turn<1){
+      D.roll+=(0-D.roll)*(1-PEN.turn)*Math.min(1,dt*1.6);
+    }
+    if(PEN.asym)D.roll=cl(D.roll+PEN.asym*.55*dt,-1.2,1.2);
+    if(PEN.stab<1)D.roll+=Math.sin(tm*3.5)*.03*(1-PEN.stab);
+    if(PEN.wings===0&&D.mode!=='GROUNDED'){
+      if(D.vs<-8)D.vs=-8;
+      if(D.sp>22)D.sp+=(22-D.sp)*Math.min(1,dt*1.2);
+    }
+  }
+  if(D.glideGrace>0){D.glideGrace-=dt;
+    if(PEN.wings<2&&D.mode!=='GROUNDED'){if(D.vs<-6)D.vs=-6;if(D.sp<14)D.sp=14}}
+  shotInput(dt);projUpdate(dt);debUpdate(dt);droneUpdate(dt);
+  if(D.dmgFlash>0)D.dmgFlash-=dt;
+  for(let i=0;i<MAX_MARK;i++){if(MARKS[i].alive){MARKS[i].t-=dt;if(MARKS[i].t<=0)MARKS[i].alive=0}}
+  for(let i=0;i<MAX_FEED;i++){if(FEEDS[i].alive){FEEDS[i].t-=dt;if(FEEDS[i].t<=0)FEEDS[i].alive=0}}
+};
+const _render=render;
+render=function(){_render();drawProjs();drawDeb();drawDrones();
+  for(let i=0;i<MAX_MARK;i++){const m=MARKS[i];if(!m.alive)continue;const s=.4+m.t;bx(I4,m.x,m.y+(.45-m.t)*4,m.z,s*.3,s,s*.3,skinA,.9)}};
+const _hud=hud;
+hud=function(){_hud();if(st==='play')combatHud(innerWidth,innerHeight)};
 addEventListener('keydown',e=>{if(e.repeat||st!=='play')return;if(e.code==='KeyX'){if(typeof cycleAff==='function')cycleAff(1);else{curAff=(curAff+1)%AFFL.length;toast(AFF[AFFL[curAff]].name,'affinity','#5ff3e0')}}});
+addEventListener('mousedown',e=>{if(e.button===0)K.Mouse0=1});
+addEventListener('mouseup',e=>{if(e.button===0)K.Mouse0=0});
+(function(){const tc=$('tc');if(!tc)return;let b=$('bShot');if(!b){b=document.createElement('div');b.id='bShot';b.textContent='SHOT';
+  b.style.cssText='right:176px;bottom:calc(22px + env(safe-area-inset-bottom,0px))';tc.appendChild(b)}
+  tb.Shot=0;b.addEventListener('pointerdown',e=>{e.stopPropagation();tb.Shot=1});
+  b.addEventListener('pointerup',()=>tb.Shot=0);b.addEventListener('pointerleave',()=>tb.Shot=0);b.addEventListener('pointercancel',()=>tb.Shot=0)})();
+dragon=function(M){
+  const mask=playerAnat.mask,f=D.fold,a=D.amp*(1-f*.8),c=cl(D.core*(.85+.15*Math.sin(tm*5))+D.fireOn*D.fireI*.5,0,1);
+  bx(M,0,0,0,2.2,1.9,5.2,skinB);bx(M,0,1,.2,1.7,.5,3.6,skinB2);bx(M,0,-.95,.3,1.6,.3,3.4,skinB2);
+  if(mask&16){bx(M,0,1.2,-1.4,.5,.3,3,skinA,.5*c);for(let i=0;i<5;i++)bx(M,0,1.4,-.5-i*.75,.45,.9-.1*i,.7,skinA,.4*c,0,pyrM)}
+  else bx(M,0,1.15,-.8,.35,.2,1.2,ST,0);
+  if(mask&256){
+    _cSetT(_cA,0,1.1,1);_cSetRY(_cB,tm*1.2);_cSetSc(_cC,.9,.9,.9);_cMul(_cD,_cB,_cC);_cMul(_cE,_cA,_cD);_cMul(_cB,M,_cE);dr(cubeM,_cB,TQ,c);
+    _cSetT(_cA,0,1.1,1);_cSetRX(_cB,tm*1.2);_cSetSc(_cC,1.5,.15,1.5);_cMul(_cD,_cB,_cC);_cMul(_cE,_cA,_cD);_cMul(_cB,M,_cE);dr(cubeM,_cB,skinA,c*.8);
+    bx(M,0,-.2,2.55,.9,.9,.5,TQ,c)}
+  else bx(M,0,1.1,1,1.1,1.1,1.1,OR,.35+.2*Math.sin(tm*8));
+  if(mask&64){bx(M,-1.12,.2,-.5,.12,.2,2.2,TQ,c);bx(M,-1.12,-.3,.7,.12,.7,.12,TQ,c);bx(M,-1.12,.5,1.4,.12,.12,1,skinA,c)}
+  else bx(M,-1.05,.2,0,.35,.35,.8,ST,0);
+  if(mask&128){bx(M,1.12,.2,-.5,.12,.2,2.2,TQ,c);bx(M,1.12,-.3,.7,.12,.7,.12,TQ,c);bx(M,1.12,.5,1.4,.12,.12,1,skinA,c)}
+  else bx(M,1.05,.2,0,.35,.35,.8,ST,0);
+  let N=xf(M,0,.5,2.5,0,0,0);const lkY=-D.roll*.4;
+  for(let i=0;i<3;i++){N=xf(N,0,0,i?1.5:0,-.28-D.pitch*.05,lkY*.35,0);bx(N,0,0,.7,1.2-i*.15,1.2-i*.15,1.7,skinB2);bx(N,0,.62-i*.05,.7,.3,.2,1.2,skinA,.3*c)}
+  N=xf(N,0,0,1.5,.55,lkY*.4,0);bx(N,0,0,.7,1.2,1,1.9,skinB);bx(N,0,.1,1.7,.8,.6,.9,skinB2);
+  const jw=.12+(D.flap||D.boost?.25:0)+.1*Math.sin(tm*2)+D.mouth*.55;bx(xf(N,0,-.4,.2,jw,0,0),0,0,.8,.9,.3,1.8,skinB2);
+  if(mask&4){bx(N,-.65,.15,.9,.25,.25,.3,skinA,c);bx(xf(N,-.45,.6,.1,-1.15,0,-.25),0,.7,0,.3,1.5,.3,skinA,.2,0,pyrM)}
+  if(mask&8){bx(N,.65,.15,.9,.25,.25,.3,skinA,c);bx(xf(N,.45,.6,.1,-1.15,0,.25),0,.7,0,.3,1.5,.3,skinA,.2,0,pyrM)}
+  if(mask&32){let Tm=xf(M,0,0,-2.4,0,0,0);for(let i=0;i<7;i++){const w=1.2-i*.13,L=1.5;Tm=xf(Tm,0,0,i?-L:0,.03,Math.sin(tm*2.2-i*.7)*.12+D.yr*.22,0);bx(Tm,0,0,-L/2,w,w*.85,L,i%2?skinB2:DK);if(i%2==0)bx(Tm,0,w*.5,-L/2,.2,.4,L*.7,skinA,.3*c)}
+    bx(xf(Tm,0,0,-1.5,-1.5708,0,0),0,.75,0,1.5,1.5,.4,skinA,.4,0,pyrM)}
+  else bx(M,0,0,-2.6,.7,.5,.6,ST,0);
+  for(let si=0;si<2;si++){const s=si?1:-1;for(let zi=0;zi<2;zi++){const z=zi?1.5:-1.4;
+    const L=xf(M,s*1.1,-.7,z,1.0*D.tk,0,s*.15*(1-D.tk));bx(L,0,-.8,0,.55,1.6,.55,skinB2);
+    const L2=xf(L,0,-1.6,0,-.5*D.tk-.2,0,0);bx(L2,0,-.7,.1,.4,1.4,.4,skinB);
+    for(let ki=0;ki<3;ki++){const k=ki-1;bx(xf(L2,k*.2,-1.4,.2,0,0,0),0,-.2,.2,.18,-.6,.18,skinA,.2,0,pyrM)}}
+  for(let si=0;si<2;si++){const s=si?1:-1,alive=s<0?(mask&1):(mask&2);
+    if(!alive){bx(M,s*1.05,.65,.85,.55,.3,.5,ST,0);continue}
+    const fa=Math.sin(D.ph)*a*.8+.12-f*1.1,U=xf(M,s*1,.7,.9,0,s*(.2+f*1.15),s*fa);
+    bx(U,s*1.4,0,0,2.8,.5,.65,skinB2);bx(U,s*2.8,0,0,.5,.7,.7,skinA,.4*c);
+    const Fo=xf(U,s*2.8,0,0,0,s*(.15+f*.9),s*(Math.sin(D.ph-.9)*a*.5-f*.3));bx(Fo,s*1.8,0,0,3.6,.4,.5,skinB);
+    const pf=1-f*.6,p0=.05*pf,p1=.45*pf,p2=.85*pf,p3=1.25*pf;
+    for(let i=0;i<4;i++){const pi=i===0?p0:i===1?p1:i===2?p2:p3;
+      const Fi=xf(Fo,s*3.6,0,0,0,s*pi,s*-.07*i);bx(Fi,s*WING_LENS[i]/2,0,0,WING_LENS[i],.16,.2,skinB2);
+      if(i<3){const pj=i===0?p1:i===1?p2:p3,Lm=(WING_LENS[i]+WING_LENS[i+1])/2;
+        const Mm=xf(Fo,s*3.6,0,0,0,s*(pi+pj)/2,s*-.07*i);bx(Mm,s*Lm*.45,0,0,Lm*.88,.05,Lm*.36,MB,.3*c+.1)}}}
+};
 console.log('DOVA combat core v0.5.0-phase3');
