@@ -7,8 +7,9 @@
 import fs from 'fs';
 import path from 'path';
 import http from 'http';
+import os from 'os';
 import { spawn, spawnSync } from 'child_process';
-import { fileURLToPath, pathToFileURL } from 'url';
+import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -37,8 +38,8 @@ function resolveWs() {
   const require = createRequire(path.join(root, 'package.json'));
   try { return require('ws'); } catch {}
   const candidates = [
-    '/tmp/ws_pkg/package',
     path.join(root, 'node_modules/ws'),
+    '/tmp/ws_pkg/package',
   ];
   for (const c of candidates) {
     try {
@@ -57,36 +58,137 @@ function findChrome() {
   return null;
 }
 
+function httpGetJson(url, timeoutMs = 1500) {
+  return new Promise((resolve, reject) => {
+    const req = http.get(url, { timeout: timeoutMs }, (res) => {
+      let b = '';
+      res.on('data', (d) => { b += d; });
+      res.on('end', () => {
+        if (res.statusCode !== 200) {
+          reject(new Error(`HTTP ${res.statusCode} for ${url}: ${b.slice(0, 200)}`));
+          return;
+        }
+        try { resolve(JSON.parse(b)); }
+        catch (e) { reject(new Error(`Invalid JSON from ${url}: ${b.slice(0, 200)}`)); }
+      });
+    });
+    req.on('error', reject);
+    req.on('timeout', () => { req.destroy(); reject(new Error(`timeout ${url}`)); });
+  });
+}
+
 async function withChrome(html, fn) {
   const WebSocket = resolveWs();
   const chromeBin = findChrome();
   if (!chromeBin) throw new Error('Chrome/Chromium not found on PATH');
+
+  const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dova-chrome-'));
   const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html' });
     res.end(html);
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const port = server.address().port;
-  const dbgPort = 9340 + Math.floor(Math.random() * 200);
-  const chrome = spawn(chromeBin, [
-    '--headless=new', '--no-sandbox', '--disable-gpu',
-    '--enable-unsafe-swiftshader', '--use-gl=angle',
-    `--remote-debugging-port=${dbgPort}`, 'about:blank',
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
-  let wsUrl;
-  for (let i = 0; i < 50; i++) {
+  const httpPort = server.address().port;
+
+  const chromeArgs = [
+    '--headless=new',
+    '--no-sandbox',
+    '--disable-gpu',
+    '--disable-dev-shm-usage',
+    '--disable-background-networking',
+    '--disable-default-apps',
+    '--disable-extensions',
+    '--disable-sync',
+    '--no-first-run',
+    '--enable-unsafe-swiftshader',
+    '--use-gl=angle',
+    '--remote-debugging-port=0',
+    '--remote-debugging-address=127.0.0.1',
+    `--user-data-dir=${profileDir}`,
+    'about:blank',
+  ];
+
+  let chromeStderr = '';
+  const chrome = spawn(chromeBin, chromeArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
+  chrome.stderr.on('data', (d) => { chromeStderr += d.toString(); });
+  chrome.stdout.on('data', () => {});
+  let chromeExit = null;
+  chrome.on('exit', (code, signal) => { chromeExit = { code, signal }; });
+
+  console.log(`CDP: chrome=${chromeBin}`);
+  console.log(`CDP: profile=${profileDir}`);
+  console.log(`CDP: args has remote-debugging-port=0, address=127.0.0.1`);
+
+  const cleanup = () => {
+    try { if (!chrome.killed) chrome.kill('SIGKILL'); } catch {}
+    try { server.close(); } catch {}
+    try { fs.rmSync(profileDir, { recursive: true, force: true }); } catch {}
+  };
+
+  let dbgPort = null;
+  let wsUrl = null;
+  const deadline = Date.now() + 15000;
+  let lastErr = '';
+
+  while (Date.now() < deadline) {
+    if (chromeExit) {
+      cleanup();
+      throw new Error(
+        `Chrome exited before CDP ready (code=${chromeExit.code} signal=${chromeExit.signal}).\n` +
+        `stderr:\n${chromeStderr.slice(-1500)}`
+      );
+    }
     try {
-      const ver = await new Promise((res, rej) => {
-        http.get(`http://127.0.0.1:${dbgPort}/json/version`, (r) => {
-          let b = ''; r.on('data', (d) => b += d); r.on('end', () => res(JSON.parse(b)));
-        }).on('error', rej);
-      });
-      wsUrl = ver.webSocketDebuggerUrl; break;
-    } catch { await sleep(150); }
+      const portFile = path.join(profileDir, 'DevToolsActivePort');
+      if (fs.existsSync(portFile)) {
+        const lines = fs.readFileSync(portFile, 'utf8').trim().split('\n');
+        dbgPort = Number(lines[0]);
+        if (Number.isFinite(dbgPort) && dbgPort > 0) {
+          const ver = await httpGetJson(`http://127.0.0.1:${dbgPort}/json/version`);
+          wsUrl = ver.webSocketDebuggerUrl;
+          if (wsUrl) {
+            console.log(`CDP: port=${dbgPort}`);
+            console.log(`CDP: version Browser=${ver.Browser}`);
+            console.log(`CDP: ws=${wsUrl}`);
+            try {
+              const list = await httpGetJson(`http://127.0.0.1:${dbgPort}/json/list`);
+              console.log(`CDP: /json/list entries=${Array.isArray(list) ? list.length : 'n/a'}`);
+            } catch (e) {
+              console.log(`CDP: /json/list probe: ${e.message}`);
+            }
+            break;
+          }
+        }
+      }
+    } catch (e) {
+      lastErr = e.message;
+    }
+    await sleep(200);
   }
-  if (!wsUrl) { chrome.kill(); server.close(); throw new Error('CDP unavailable'); }
-  const ws = new WebSocket(wsUrl);
-  await new Promise((r, j) => { ws.on('open', r); ws.on('error', j); });
+
+  if (!wsUrl) {
+    const alive = !chromeExit && !chrome.killed;
+    cleanup();
+    throw new Error(
+      `CDP unavailable after 15s. chromeAlive=${alive} lastErr=${lastErr || 'none'}\n` +
+      `DevToolsActivePort present=${fs.existsSync(path.join(profileDir, 'DevToolsActivePort'))}\n` +
+      `stderr:\n${chromeStderr.slice(-1500)}`
+    );
+  }
+
+  let ws;
+  try {
+    ws = new WebSocket(wsUrl);
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('WebSocket open timeout')), 5000);
+      ws.on('open', () => { clearTimeout(t); resolve(); });
+      ws.on('error', (e) => { clearTimeout(t); reject(e); });
+    });
+  } catch (e) {
+    cleanup();
+    throw new Error(`WebSocket endpoint unreachable (${wsUrl}): ${e.message}`);
+  }
+
   let id = 0;
   const pending = new Map();
   const exceptions = [];
@@ -99,30 +201,36 @@ async function withChrome(html, fn) {
       else res(msg.result);
     }
     if (msg.method === 'Runtime.exceptionThrown') {
-      exceptions.push(msg.params?.exceptionDetails?.exception?.description || msg.params?.exceptionDetails?.text);
+      exceptions.push(
+        msg.params?.exceptionDetails?.exception?.description ||
+        msg.params?.exceptionDetails?.text ||
+        'unknown'
+      );
     }
   });
   const send = (method, params = {}) => new Promise((res, rej) => {
-    const i = ++id; pending.set(i, { res, rej });
+    const i = ++id;
+    pending.set(i, { res, rej });
     ws.send(JSON.stringify({ id: i, method, params }));
   });
-  const { targetId } = await send('Target.createTarget', { url: `http://127.0.0.1:${port}/` });
-  const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
-  const session = (method, params = {}) => new Promise((res, rej) => {
-    const i = ++id; pending.set(i, { res, rej });
-    ws.send(JSON.stringify({ id: i, method, sessionId, params }));
-  });
-  await session('Runtime.enable');
-  await session('Page.enable');
-  await sleep(3500);
-  const evalV = async (expression) =>
-    (await session('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
+
   try {
+    const { targetId } = await send('Target.createTarget', { url: `http://127.0.0.1:${httpPort}/` });
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    const session = (method, params = {}) => new Promise((res, rej) => {
+      const i = ++id;
+      pending.set(i, { res, rej });
+      ws.send(JSON.stringify({ id: i, method, sessionId, params }));
+    });
+    await session('Runtime.enable');
+    await session('Page.enable');
+    await sleep(3500);
+    const evalV = async (expression) =>
+      (await session('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
     await fn({ session, evalV, exceptions });
   } finally {
     try { ws.close(); } catch {}
-    chrome.kill();
-    server.close();
+    cleanup();
   }
 }
 
@@ -154,7 +262,7 @@ try {
 console.log('\n=== JavaScript syntax ===');
 const script = html.slice(html.indexOf('<script>') + 8, html.lastIndexOf('</script>'));
 record('brace balance', script.split('{').length === script.split('}').length);
-const tmp = '/tmp/dova-accept-check.js';
+const tmp = path.join(os.tmpdir(), 'dova-accept-check.js');
 fs.writeFileSync(tmp, script);
 const chk = spawnSync('node', ['--check', tmp], { encoding: 'utf8' });
 record('node --check', chk.status === 0, chk.stderr || '');
