@@ -9,16 +9,12 @@ function seedDrones(){const spots=[[80,40,-60],[ -70,55,90],[120,70,40],[-40,45,
   for(const s of spots)spawnDrone(s[0],s[1],s[2])}
 seedDrones();
 function hitEntity(ent,p){
-  const cand=[];for(const pt of PARTS)if(ent.anat.mask&pt.bit)cand.push(pt);
-  if(!cand.length){ent.alive=0;killFeed('DRONE DESTROYED');return}
-  const tgt=cand[Math.floor(Math.random()*cand.length)];
-  ent.anat.hp[tgt.id]-=p.dmg;
   hitMark(p.x,p.y,p.z);
-  if(ent.anat.hp[tgt.id]<=0){
-    detachPart(ent,tgt.id,p.vx*.4,p.vy*.3,p.vz*.4);
-    killFeed(PARTS[tgt.id].name.toUpperCase()+' HIT');
-  }
-  // whole-entity death when core gone or too many parts
+  let pid=pickPartAt(ent,p.x,p.y,p.z);
+  if(pid<0){for(let i=0;i<9;i++)if(ent.anat.mask&PARTS[i].bit){pid=i;break}}
+  if(pid<0){ent.alive=0;killFeed('DRONE DESTROYED');return}
+  applyDamage(ent,pid,p.dmg,p.vx*.4,p.vy*.3,p.vz*.4);
+  if(!(ent.anat.mask&PARTS[pid].bit))killFeed(PARTS[pid].name.toUpperCase()+' HIT');
   const bits=ent.anat.mask;let n=0;for(let i=0;i<9;i++)if(bits&(1<<i))n++;
   if(!(bits&256)||n<=2){ent.alive=0;for(let k=0;k<16;k++)emit(ent.x,ent.y,ent.z,(Math.random()-.5)*12,2+Math.random()*8,(Math.random()-.5)*12,1.2,.5,OR,1);
     killFeed('DRONE DOWN');nz(.45,100,.3,-80);chime()}}
@@ -40,7 +36,6 @@ function droneUpdate(dt){
     if(d.cd<=0&&dist<90&&dist>12){d.cd=1.6+Math.random()*.8;
       const lx=dx/dist,ly=dy/dist,lz=dz/dist;
       fireProj(d.x,d.y+.5,d.z,lx,ly+.05,lz,AFFL[Math.floor(Math.random()*6)],Math.random()<.25,1)}
-    // respawn after death delay stored in cd negative
   }
   // soft respawn
   let alive=0;for(const d of DRONES)if(d.alive)alive++;
