@@ -1,0 +1,42 @@
+/* ===== DOVA COMBAT CORE v0.4 — projectile engine ===== */
+const AFF={IGNIS:{c:OR,g:.9,grav:.8,spd:42,cost:8,cd:.35,name:'IGNIS'},AERIS:{c:TQ,g:.7,grav:.15,spd:55,cost:6,cd:.28,name:'AERIS'},
+TERRA:{c:ST,g:.4,grav:1.6,spd:32,cost:10,cd:.45,name:'TERRA'},PELAGIA:{c:WB,g:.75,grav:.5,spd:40,cost:7,cd:.32,name:'PELAGIA'},
+UMBRA:{c:DK2,g:.85,grav:.3,spd:48,cost:9,cd:.4,name:'UMBRA'},LUX:{c:GD,g:1,grav:.2,spd:50,cost:8,cd:.3,name:'LUX'}};
+const AFFL=['IGNIS','AERIS','TERRA','PELAGIA','UMBRA','LUX'];
+let curAff=0; // cycle with X or touch
+const PROJ=[],MAX_PROJ=48;
+function poolProj(){for(const p of PROJ)if(!p.alive)return p;if(PROJ.length<MAX_PROJ){const p={alive:0};PROJ.push(p);return p}return null}
+function fireProj(ox,oy,oz,dx,dy,dz,aff,charged,owner){
+  const a=AFF[aff]||AFF.IGNIS;const p=poolProj();if(!p)return null;
+  const sc=charged?1.85:1;const spd=a.spd*(charged?1.25:1);
+  const l=Math.hypot(dx,dy,dz)||1;dx/=l;dy/=l;dz/=l;
+  p.alive=1;p.x=ox;p.y=oy;p.z=oz;p.vx=dx*spd;p.vy=dy*spd;p.vz=dz*spd;
+  p.life=charged?2.8:1.6;p.t=p.life;p.r=(charged?.55:.28)*sc;p.aff=aff;p.col=a.c;p.g=a.g;
+  p.grav=a.grav;p.dmg=(charged?22:9)*sc;p.owner=owner||0;p.charged=!!charged;p.spin=0;
+  if(owner===0){D.aeth=Math.max(0,D.aeth-(a.cost*(charged?2.2:1)));D.shotCd=a.cd*(charged?1.4:1)}
+  nz(.12,charged?220:380,.1,charged?-80:40);tone(charged?70:140,.15,'sawtooth',.07,charged?-30:80);
+  return p}
+function projUpdate(dt){
+  for(const p of PROJ){if(!p.alive)continue;p.t-=dt;if(p.t<=0){p.alive=0;continue}
+    p.vy-=p.grav*9*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.spin+=dt*8;
+    // trail
+    if(Math.random()<dt*18)emit(p.x,p.y,p.z,(Math.random()-.5)*2,(Math.random()-.5)*2,(Math.random()-.5)*2,.2+.15*Math.random(),p.r*.6,p.col,1);
+    // ground / void cull
+    const gh=gH(p.x,p.z,p.y);if(p.y<gh+.3||p.y<-400){impactProj(p);continue}
+    // hit player
+    if(p.owner!==0&&st==='play'){const d=Math.hypot(p.x-P.x,p.y-P.y,p.z-P.z);if(d<2.8+p.r){hitPlayer(p);impactProj(p);continue}}
+    // hit drones
+    if(p.owner===0){for(const dr of DRONES){if(!dr.alive)continue;const d=Math.hypot(p.x-dr.x,p.y-dr.y,p.z-dr.z);if(d<dr.rad+p.r){hitEntity(dr,p);impactProj(p);break}}}
+  }}
+function impactProj(p){p.alive=0;const n=p.charged?14:7;for(let i=0;i<n;i++)emit(p.x,p.y,p.z,(Math.random()-.5)*10,2+Math.random()*6,(Math.random()-.5)*10,.5+Math.random()*.6,p.r*(.4+Math.random()*.5),p.col,1);
+  nz(.2,p.charged?120:200,.18,p.charged?-100:-40);if(p.owner===0)hitMark(p.x,p.y,p.z)}
+function drawProjs(){for(const p of PROJ){if(!p.alive)continue;const s=p.r*(.7+.3*(p.t/p.life));bx(I4,p.x,p.y,p.z,s,s,s,p.col,p.g);if(p.charged)bx(I4,p.x,p.y,p.z,s*1.6,s*1.6,s*1.6,p.col,.25)}}
+/* shot input state */
+let shotHold=0,shotWas=0,shotCh=0;D.shotCd=0;
+function shotInput(dt){
+  const want=!!(K.KeyC||K.Mouse0||tb.Shot)&&st==='play';
+  if(want){shotHold+=dt;shotWas=1;if(shotHold>.12&&!shotCh){shotCh=1}}
+  else if(shotWas){const charged=shotHold>.28;shotHold=0;shotWas=0;shotCh=0;
+    if(D.shotCd<=0&&D.aeth>=6){const[mx,my,mz,fx,fy,fz]=mouthPos();
+      fireProj(mx+fx*1.2,my+fy*1.2,mz+fz*1.2,fx,fy,fz,AFFL[curAff],charged,0)}}
+  if(D.shotCd>0)D.shotCd-=dt}
